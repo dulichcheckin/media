@@ -444,6 +444,21 @@
       "feed_url": "https://dulichcheckin.github.io/media/spotify.xml",
       "duration_sec": 270.5,
       "published_at": "29/11/2026 09:38"
+    },
+    "video_cache": {
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/den-cap-tien-kinh-nghiem-sam-le-van-khan-chi-tiet-hd-video.mp4",
+      "duration_sec": 111.9,
+      "short_loc": "Đền Cặp Tiên Vân Đồn",
+      "bright_v2": true,
+      "cached_at": "29/11/2026 10:38"
+    },
+    "dailymotion": {
+      "title": "Kinh nghiệm đi lễ đền Cặp Tiên Vân Đồn chi tiết đầy đủ nhất",
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/den-cap-tien-kinh-nghiem-sam-le-van-khan-chi-tiet-hd-video.mp4",
+      "video_url": "https://www.dailymotion.com/video/xc0xbne",
+      "dm_status": "ok",
+      "duration_sec": 111.9,
+      "published_at": "29/11/2026 10:38"
     }
   },
   "https://dulichcheckin.com/chua-vinh-trang-lich-su-kien-truc-va-kinh-nghiem-di-le/": {
