@@ -1489,6 +1489,21 @@
       "duration_sec": 321.4,
       "ready_for_yt": true,
       "published_at": "30/11/2026 00:21"
+    },
+    "video_cache": {
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/khu-du-lich-bien-tan-thanh-kinh-nghiem-cao-ngheu-an-hai-san-tu-a-z-hd-video.mp4",
+      "duration_sec": 130.5,
+      "short_loc": "Khu du lịch biển Tân Thành",
+      "bright_v2": true,
+      "cached_at": "03/12/2026 10:55"
+    },
+    "dailymotion": {
+      "title": "Trải nghiệm cào nghêu và ăn hải sản tại biển Tân Thành Tiền Giang",
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/khu-du-lich-bien-tan-thanh-kinh-nghiem-cao-ngheu-an-hai-san-tu-a-z-hd-video.mp4",
+      "video_url": "https://www.dailymotion.com/video/xc1weha",
+      "dm_status": "ok",
+      "duration_sec": 130.5,
+      "published_at": "03/12/2026 10:55"
     }
   },
   "https://dulichcheckin.com/den-kim-lien-ha-noi/": {
