@@ -1819,6 +1819,13 @@
       "duration_sec": 339.7,
       "ready_for_yt": true,
       "published_at": "02/12/2026 00:08"
+    },
+    "video_cache": {
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/den-kim-lien-van-khan-cau-gi-kinh-nghiem-di-le-tran-nam-thang-long-hd-video.mp4",
+      "duration_sec": 173.0,
+      "short_loc": "Đền Kim Liên Hà Nội",
+      "bright_v2": true,
+      "cached_at": "05/12/2026 00:12"
     }
   },
   "https://dulichcheckin.com/den-voi-phuc-ha-noi/": {
