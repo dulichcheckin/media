@@ -150,6 +150,10 @@ def scrape_article(article_url: str, fallback_h1: str = "", skip_pre_bing: bool 
         web_imgs.append(clean_u)
         web_image_items.append({"url": clean_u, "desc": f"[Ảnh gốc trong bài web] {desc_label}", "source": "web"})
 
+    # 1-call Gemini Vision pre-catalog: visually inspect all in-article web photos BEFORE scripting so every scene matches the exact photo!
+    if web_image_items:
+        describe_web_images_with_gemini_vision(web_image_items, h1_title)
+
     imgs = list(web_imgs)
     image_items = list(web_image_items)
 
@@ -178,6 +182,76 @@ def scrape_article(article_url: str, fallback_h1: str = "", skip_pre_bing: bool 
         "images": imgs[:36],
         "image_items": image_items[:36],
     }
+
+
+def describe_web_images_with_gemini_vision(web_image_items: list[dict], h1_title: str):
+    """Inspect all in-article web photos in ONE Gemini Vision call so the script writer knows exactly what each photo depicts (gate, altar, well, panoramic view, etc.)."""
+    import io
+    from PIL import Image, ImageOps
+
+    if not web_image_items or not GEMINI_KEYS:
+        return
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Referer": "https://dulichcheckin.com/"}
+    parts = [
+        {
+            "text": (
+                f"Bạn là Biên tập viên Hình ảnh cho bài du lịch '{h1_title}'.\n"
+                "Dưới đây là các bức ảnh thật có sẵn trong bài viết gốc (đánh số từ 0).\n"
+                "Với MỖI bức ảnh, hãy nhìn kỹ và viết 1 dòng mô tả tiếng Việt ngắn gọn, cực kỳ chính xác (10-18 từ) cho biết ảnh đang chụp cái gì "
+                "(VD: 'Toàn cảnh cổng tam quan nhìn từ ngoài đường', 'Không gian ban thờ chính điện rực rỡ bên trong', 'Giếng nước cổ rêu phong trong sân đền', 'Góc nhìn ra vịnh biển xanh và núi đá từ sân đền', 'Mâm lễ vật dâng hương truyền thống').\n"
+                "Trả về đúng JSON: {\"descriptions\": [{\"index\": 0, \"visual_desc\": \"...\"}]}"
+            )
+        }
+    ]
+    attached = 0
+    for idx, item in enumerate(web_image_items[:14]):
+        try:
+            r = requests.get(item["url"], headers=headers, timeout=8)
+            if r.status_code == 200 and len(r.content) > 5000:
+                im = Image.open(io.BytesIO(r.content)).convert("RGB")
+                thumb = ImageOps.contain(im, (280, 180), method=Image.Resampling.BILINEAR)
+                buf = io.BytesIO()
+                thumb.save(buf, format="JPEG", quality=70)
+                parts.append({"text": f"--- ẢNH WEB #{idx} ---"})
+                parts.append({"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode("ascii")}})
+                attached += 1
+        except Exception:
+            continue
+
+    if attached == 0:
+        return
+
+    global _LAST_GOOD_GEMINI_MODEL
+    for m_idx, model in enumerate(get_prioritized_gemini_models()):
+        key = GEMINI_KEYS[m_idx % len(GEMINI_KEYS)]
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(key)}"
+        payload = {
+            "contents": [{"parts": parts}],
+            "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"},
+        }
+        try:
+            vr = requests.post(url, json=payload, timeout=35)
+            if vr.status_code == 200:
+                _LAST_GOOD_GEMINI_MODEL = model
+                txt = vr.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt, flags=re.I).strip()
+                parsed = json.loads(txt)
+                descs = parsed.get("descriptions") if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
+                updated = 0
+                for d_obj in (descs or []):
+                    if not isinstance(d_obj, dict):
+                        continue
+                    c_i = d_obj.get("index")
+                    v_d = str(d_obj.get("visual_desc") or "").strip()
+                    if isinstance(c_i, int) and 0 <= c_i < len(web_image_items) and v_d:
+                        web_image_items[c_i]["desc"] = f"[Ảnh gốc bài web - Đã soi hình] {v_d}"
+                        web_image_items[c_i]["visual_desc"] = v_d
+                        updated += 1
+                if updated > 0:
+                    print(f"Vision pre-cataloged {updated}/{attached} in-article web photos ({model})!")
+                    return
+        except Exception:
+            continue
 
 
 def compute_image_ahash(im) -> int:
@@ -713,22 +787,86 @@ def compute_scene_durations_from_raw_pcm(
     return durs
 
 
-def call_gemini_tts_raw_pcm(speech_script: str, style_direction: str, key_offset: int = 0) -> tuple[bytes, int]:
-    """Generate raw 16-bit mono PCM audio bytes + sample_rate from Gemini 2.5 Flash TTS (voice Aoede)."""
-    full_prompt = f"{style_direction}\n\n{speech_script}"
-    # Try best voice model (2.5-flash-preview-tts) twice with an 8s pause before falling back to 3.8-flash-tts / lite
-    tts_models = ["gemini-2.5-flash-preview-tts", "gemini-2.5-flash-preview-tts", "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
+def select_bgm_mp3_for_article(bgm_hint: str = "") -> Path | None:
+    """Randomly pick a real studio MP3 BGM track matching the article mood (tam_linh vs du_lich) from ROOT_DIR/bgm/."""
+    bgm_root = ROOT_DIR / "bgm"
+    if not bgm_root.exists():
+        return None
+    hint_low = to_unaccented_ascii(bgm_hint or "").lower()
+    is_spiritual = bool(re.search(r"\b(?:den|chua|mieu|dinh|thien\s+vien|nha\s+tho|lang|di\s+tich|van\s+khan|sam\s+le|tam\s+linh)\b", hint_low))
+    pref_dir = bgm_root / ("tam_linh" if is_spiritual else "du_lich")
+    tracks = sorted(pref_dir.glob("*.mp3")) if pref_dir.exists() else []
+    if not tracks:
+        tracks = sorted(bgm_root.rglob("*.mp3"))
+    valid_tracks = [t for t in tracks if t.exists() and t.stat().st_size > 80000]
+    if not valid_tracks:
+        return None
+    chosen = random.choice(valid_tracks)
+    print(f"Selected Real Studio BGM ({'tam_linh' if is_spiritual else 'du_lich'}): {chosen.name}")
+    return chosen
+
+
+def normalize_voice_pcm_chunk(pcm_bytes: bytes, sample_rate: int) -> bytes:
+    """Match RMS loudness (-16 LUFS) and studio vocal EQ across chapters so voice sounds 100% uniform from start to finish."""
+    if not pcm_bytes:
+        return pcm_bytes
+    in_p = WORK_DIR / "_tmp_vnorm_in.pcm"
+    out_p = WORK_DIR / "_tmp_vnorm_out.pcm"
+    try:
+        in_p.write_bytes(pcm_bytes)
+        subprocess.run(
+            [
+                "ffmpeg", "-y",
+                "-f", "s16le", "-ar", str(sample_rate), "-ac", "1",
+                "-i", str(in_p),
+                "-af", "highpass=f=75,lowpass=f=11500,acompressor=threshold=-20dB:ratio=2.4:attack=15:release=120,loudnorm=I=-16:TP=-1.5:LRA=8",
+                "-f", "s16le", "-ar", str(sample_rate), "-ac", "1",
+                str(out_p),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        res_bytes = out_p.read_bytes()
+        if len(res_bytes) > 1000:
+            return res_bytes
+    except Exception as e:
+        print(f"Voice loudness normalization note: {e}")
+    finally:
+        in_p.unlink(missing_ok=True)
+        out_p.unlink(missing_ok=True)
+    return pcm_bytes
+
+
+def call_gemini_tts_raw_pcm(
+    speech_script: str,
+    style_direction: str,
+    key_offset: int = 0,
+    locked_model: str | None = None,
+) -> tuple[bytes, int, str]:
+    """Generate raw 16-bit mono PCM audio bytes + sample_rate + used_model. Locks to 1 model across chunks for voice consistency."""
+    consistency_prefix = (
+        "Hãy giữ nguyên một tông giọng, cao độ, âm lượng và tốc độ đọc ổn định xuyên suốt từ đầu đến cuối. "
+        + style_direction
+    )
+    full_prompt = f"{consistency_prefix}\n\n{speech_script}"
+    if locked_model:
+        tts_models = [locked_model, locked_model, locked_model]
+    else:
+        tts_models = ["gemini-2.5-flash-preview-tts", "gemini-2.5-flash-preview-tts", "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
     last_err = ""
     for m_idx, m_name in enumerate(tts_models):
-        if m_idx == 1:
-            print("gemini-2.5-flash-preview-tts busy on first pass, waiting 8s to retry flagship TTS...")
-            time.sleep(8)
+        if m_idx > 0 and m_name == tts_models[m_idx - 1]:
+            wait_s = 8 * m_idx
+            print(f"{m_name} busy on pass {m_idx}, waiting {wait_s}s to keep voice model locked...")
+            time.sleep(wait_s)
         for k_try in range(len(GEMINI_KEYS)):
             key = GEMINI_KEYS[(key_offset + m_idx + k_try) % len(GEMINI_KEYS)]
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={urllib.parse.quote(key)}"
             payload = {
                 "contents": [{"parts": [{"text": full_prompt}]}],
                 "generationConfig": {
+                    "temperature": 0.25,
                     "responseModalities": ["AUDIO"],
                     "speechConfig": {
                         "voiceConfig": {
@@ -745,7 +883,7 @@ def call_gemini_tts_raw_pcm(speech_script: str, style_direction: str, key_offset
                     sr_m = re.search(r"rate=(\d+)", mime)
                     sample_rate = int(sr_m.group(1)) if sr_m else 24000
                     pcm_bytes = base64.b64decode(inline["data"])
-                    return pcm_bytes, sample_rate
+                    return pcm_bytes, sample_rate, m_name
                 last_err = f"HTTP {r.status_code} ({m_name}): {r.text[:200]}"
                 if r.status_code in (429, 503):
                     time.sleep(3)
@@ -754,7 +892,53 @@ def call_gemini_tts_raw_pcm(speech_script: str, style_direction: str, key_offset
     raise RuntimeError(f"Gemini TTS failed: {last_err}")
 
 
-def finalize_pcm_to_mp3_with_bgm(pcm_bytes: bytes, sample_rate: int, out_mp3: Path) -> float:
+def finalize_pcm_to_mp3_with_bgm(pcm_bytes: bytes, sample_rate: int, out_mp3: Path, bgm_hint: str = "") -> float:
+    """Mix normalized studio voice with a real gentle MP3 BGM track (1.2s intro, smooth low bed under voice, 1.8s outro fade-out)."""
+    bgm_mp3 = select_bgm_mp3_for_article(bgm_hint)
+    voice_dur = len(pcm_bytes) / float(max(1, sample_rate * 2))
+    total_dur = 1.20 + voice_dur + 1.80
+
+    if bgm_mp3 and bgm_mp3.exists():
+        raw_voice_pcm = out_mp3.with_suffix(".voice.pcm")
+        raw_voice_pcm.write_bytes(pcm_bytes)
+        fade_out_st = max(1.0, total_dur - 2.0)
+        fc = (
+            f"[0:a]adelay=1200|1200,apad=pad_dur=1.80,aformat=channel_layouts=stereo,volume=1.08[v];"
+            f"[1:a]aformat=channel_layouts=stereo,lowpass=f=9000,volume=0.145,"
+            f"afade=t=in:st=0:d=1.0,afade=t=out:st={fade_out_st:.2f}:d=2.0[b];"
+            f"[v][b]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[out]"
+        )
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg", "-y",
+                    "-f", "s16le", "-ar", str(sample_rate), "-ac", "1", "-i", str(raw_voice_pcm),
+                    "-stream_loop", "-1", "-i", str(bgm_mp3),
+                    "-filter_complex", fc,
+                    "-map", "[out]",
+                    "-t", f"{total_dur:.2f}",
+                    "-codec:a", "libmp3lame", "-b:a", "192k",
+                    str(out_mp3),
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            raw_voice_pcm.unlink(missing_ok=True)
+            probe = subprocess.check_output(
+                [
+                    "ffprobe", "-v", "error",
+                    "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1",
+                    str(out_mp3),
+                ],
+                text=True,
+            ).strip()
+            return float(probe)
+        except Exception as mix_err:
+            print(f"Real BGM FFmpeg mix note (falling back to synth BGM): {mix_err}")
+            raw_voice_pcm.unlink(missing_ok=True)
+
     mixed_pcm = mix_studio_bgm_into_pcm(pcm_bytes, sample_rate)
     raw_pcm = out_mp3.with_suffix(".pcm")
     raw_pcm.write_bytes(mixed_pcm)
@@ -789,11 +973,13 @@ def call_gemini_tts_to_mp3(
     out_mp3: Path,
     key_offset: int = 0,
     scenes: list[dict] | None = None,
+    bgm_hint: str = "",
 ) -> float:
-    pcm_bytes, sample_rate = call_gemini_tts_raw_pcm(speech_script, style_direction, key_offset=key_offset)
+    pcm_bytes, sample_rate, _ = call_gemini_tts_raw_pcm(speech_script, style_direction, key_offset=key_offset)
+    pcm_bytes = normalize_voice_pcm_chunk(pcm_bytes, sample_rate)
     if scenes:
         compute_scene_durations_from_raw_pcm(pcm_bytes, sample_rate, scenes, add_intro_sec=1.20, add_outro_sec=1.80)
-    return finalize_pcm_to_mp3_with_bgm(pcm_bytes, sample_rate, out_mp3)
+    return finalize_pcm_to_mp3_with_bgm(pcm_bytes, sample_rate, out_mp3, bgm_hint=bgm_hint)
 
 
 def call_gemini_tts_two_chapters_to_mp3(
@@ -804,23 +990,27 @@ def call_gemini_tts_two_chapters_to_mp3(
     key_offset: int = 3,
     scenes_ch1: list[dict] | None = None,
     scenes_ch2: list[dict] | None = None,
+    bgm_hint: str = "",
 ) -> float:
-    """Read a 3-5+ minute script in 2 chapters, snap scene durations to raw PCM silence valleys per chapter, and merge over continuous Studio BGM."""
-    pcm1, sr1 = call_gemini_tts_raw_pcm(ch1_script, style_direction, key_offset=key_offset)
+    """Read a 3-5+ minute script in 2 chapters locked to the SAME TTS model + studio loudness matching + faster-whisper alignment + real MP3 BGM."""
+    pcm1, sr1, used_model = call_gemini_tts_raw_pcm(ch1_script, style_direction, key_offset=key_offset)
+    pcm1 = normalize_voice_pcm_chunk(pcm1, sr1)
     if not ch2_script.strip():
         if scenes_ch1:
             compute_scene_durations_from_raw_pcm(pcm1, sr1, scenes_ch1, add_intro_sec=1.20, add_outro_sec=1.80)
-        return finalize_pcm_to_mp3_with_bgm(pcm1, sr1, out_mp3)
-    pcm2, _ = call_gemini_tts_raw_pcm(ch2_script, style_direction, key_offset=key_offset + 1)
+        return finalize_pcm_to_mp3_with_bgm(pcm1, sr1, out_mp3, bgm_hint=bgm_hint)
+    # LOCK Chapter 2 strictly to used_model so voice timbre NEVER shifts mid-video!
+    pcm2, sr2, _ = call_gemini_tts_raw_pcm(ch2_script, style_direction, key_offset=key_offset + 1, locked_model=used_model)
+    pcm2 = normalize_voice_pcm_chunk(pcm2, sr1)
     if scenes_ch1:
         compute_scene_durations_from_raw_pcm(pcm1, sr1, scenes_ch1, add_intro_sec=1.20, add_outro_sec=0.55)
     if scenes_ch2:
         compute_scene_durations_from_raw_pcm(pcm2, sr1, scenes_ch2, add_intro_sec=0.30, add_outro_sec=1.80)
-    # 0.85s natural breath pause between Chapter 1 and Chapter 2
+    print(f"Voiced & Whisper-aligned 2 Uniform Chapters on locked model [{used_model}] ({len(pcm1)/(2.0*sr1):.1f}s + {len(pcm2)/(2.0*sr1):.1f}s)")
     pause_samples = int(sr1 * 0.85)
     pause_bytes = b"\x00\x00" * pause_samples
     combined_pcm = pcm1 + pause_bytes + pcm2
-    return finalize_pcm_to_mp3_with_bgm(combined_pcm, sr1, out_mp3)
+    return finalize_pcm_to_mp3_with_bgm(combined_pcm, sr1, out_mp3, bgm_hint=bgm_hint)
 
 
 def call_gemini_tts_four_chunks_to_mp3(
@@ -828,37 +1018,27 @@ def call_gemini_tts_four_chunks_to_mp3(
     style_direction: str,
     out_mp3: Path,
     key_offset: int = 1,
+    bgm_hint: str = "",
 ) -> float:
-    """Voice a 40-scene YouTube script in 4 hardware-anchored 10-scene chunks, align each chunk with faster-whisper word timestamps, and mix over continuous Studio BGM."""
+    """Merge 4 scene chunks into 2 uniform studio-matched chapters (minimizing joins & locking 1 TTS model) with Whisper word alignment."""
     valid_chunks = [c for c in (chunks_scenes or []) if isinstance(c, list) and len(c) > 0]
     if not valid_chunks:
-        raise ValueError("No valid scene chunks provided for 4-chunk TTS")
-
-    n_chunks = len(valid_chunks)
-    pcm_parts = []
-    sr_main = 24000
-    inter_pause_sec = 0.80
-
-    for idx, c_scenes in enumerate(valid_chunks):
-        c_script = "\n\n".join(
-            str(s.get("narration", "")).strip()
-            for s in c_scenes
-            if isinstance(s, dict) and str(s.get("narration", "")).strip()
-        )
-        pcm_c, sr_c = call_gemini_tts_raw_pcm(c_script, style_direction, key_offset=key_offset + idx)
-        if idx == 0:
-            sr_main = sr_c
-        intro_add = 1.20 if idx == 0 else 0.25
-        outro_add = 1.80 if idx == (n_chunks - 1) else 0.55
-        compute_scene_durations_from_raw_pcm(pcm_c, sr_main, c_scenes, add_intro_sec=intro_add, add_outro_sec=outro_add)
-        pcm_parts.append(pcm_c)
-        if idx < n_chunks - 1:
-            pause_samples = int(sr_main * inter_pause_sec)
-            pcm_parts.append(b"\x00\x00" * pause_samples)
-        print(f"Voiced & Whisper-aligned Audio Chunk #{idx+1}/{n_chunks} ({len(c_scenes)} scenes, {len(pcm_c)/(2.0*sr_main):.1f}s)")
-
-    combined_pcm = b"".join(pcm_parts)
-    return finalize_pcm_to_mp3_with_bgm(combined_pcm, sr_main, out_mp3)
+        raise ValueError("No valid scene chunks provided for TTS")
+    mid = max(1, len(valid_chunks) // 2)
+    ch1_scenes = [s for grp in valid_chunks[:mid] for s in grp]
+    ch2_scenes = [s for grp in valid_chunks[mid:] for s in grp]
+    ch1_script = "\n\n".join(str(s.get("narration", "")).strip() for s in ch1_scenes if isinstance(s, dict) and str(s.get("narration", "")).strip())
+    ch2_script = "\n\n".join(str(s.get("narration", "")).strip() for s in ch2_scenes if isinstance(s, dict) and str(s.get("narration", "")).strip())
+    return call_gemini_tts_two_chapters_to_mp3(
+        ch1_script,
+        ch2_script,
+        style_direction,
+        out_mp3,
+        key_offset=key_offset,
+        scenes_ch1=ch1_scenes,
+        scenes_ch2=ch2_scenes,
+        bgm_hint=bgm_hint,
+    )
 
 
 def has_vietnamese_accents(text: str) -> bool:
@@ -1575,63 +1755,257 @@ def update_podcast_rss(channel: str, ep_title: str, ep_desc: str, article_url: s
     return feed_url
 
 
-def render_tv_frame_1280x720(raw_im, caption_text: str, short_loc: str, scene_num: int, total_scenes: int, zoom_center: bool = False):
-    """Render 100% uncropped image on a blurred matching backdrop with 3D shadow frame & TV lower-third caption bar (no top brand badge)."""
+def wrap_text_lines(text: str, max_chars_per_line: int, max_lines: int = 3) -> list[str]:
+    words = str(text or "").strip().split()
+    if not words:
+        return []
+    lines = []
+    cur = ""
+    for w in words:
+        cand = f"{cur} {w}".strip() if cur else w
+        if len(cand) <= max_chars_per_line:
+            cur = cand
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+            if len(lines) >= max_lines - 1:
+                break
+    if cur and len(lines) < max_lines:
+        lines.append(cur)
+    return lines
+
+
+def extract_dominant_accent_rgb(im) -> tuple[int, int, int]:
+    """Extract a rich, balanced accent color directly from the photo itself for Dynamic Color-Matched theme."""
+    small = im.convert("RGB").resize((24, 24))
+    pxs = list(small.get_flattened_data()) if hasattr(small, "get_flattened_data") else list(small.getdata())
+    best = (56, 189, 248)
+    best_sat = -1.0
+    for r, g, b in pxs:
+        mx, mn = max(r, g, b), min(r, g, b)
+        if mx < 90 or mn > 215:
+            continue
+        sat = (mx - mn) / float(mx + 1)
+        if sat > best_sat:
+            best_sat = sat
+            best = (min(255, int(r * 1.15)), min(255, int(g * 1.15)), min(255, int(b * 1.15)))
+    return best
+
+
+VIDEO_THEME_NAMES = [
+    "Full-Screen Cinema (Điện ảnh tràn viền tối giản)",
+    "Editorial Magazine (Tạp chí Du lịch Split-Screen)",
+    "Heritage Classic Serif (Di sản Cổ kính)",
+    "Modern Frosted Glass (Thẻ Kính Mờ Hiện Đại)",
+    "Dynamic Color-Matched (Phối màu tự động theo ảnh)",
+]
+
+
+def render_tv_frame_1280x720(
+    raw_im,
+    caption_text: str,
+    short_loc: str,
+    scene_num: int,
+    total_scenes: int,
+    zoom_center: bool = False,
+    theme_id: int = 0,
+):
+    """Render 1280x720 HD frame using 1 of 5 distinct editorial video design themes so every video has a fresh, authentic look."""
     from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
     work_im = raw_im
     if zoom_center:
-        # Subtle 12% center focus perspective for second appearance of authentic article photo
         iw, ih = raw_im.size
         if iw > 300 and ih > 200:
             work_im = raw_im.crop((int(iw * 0.06), int(ih * 0.06), int(iw * 0.94), int(ih * 0.94)))
 
-    # 1. Blurred full-screen 1280x720 backdrop from the image itself
-    bg = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(26))
-    bg = ImageEnhance.Brightness(bg).enhance(0.50)
-    canvas = bg.convert("RGBA")
-
-    # 2. 100% UNCROPPED foreground photo (contain inside 1140x565 area above the caption bar)
-    fg = ImageOps.contain(work_im, (1140, 565), method=Image.Resampling.LANCZOS)
-    fw, fh = fg.size
-    fx = (1280 - fw) // 2
-    fy = 24 + (575 - fh) // 2
-
-    # 3. 3D Drop Shadow + crisp white border frame
-    overlay = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
-    odraw = ImageDraw.Draw(overlay)
-    odraw.rounded_rectangle([fx + 8, fy + 10, fx + fw + 14, fy + fh + 14], radius=10, fill=(0, 0, 0, 145))
-    overlay = overlay.filter(ImageFilter.GaussianBlur(8))
-    canvas = Image.alpha_composite(canvas, overlay)
-
-    cdraw = ImageDraw.Draw(canvas)
-    cdraw.rounded_rectangle([fx - 4, fy - 4, fx + fw + 4, fy + fh + 4], radius=6, fill=(255, 255, 255, 245))
-    canvas.paste(fg.convert("RGBA"), (fx, fy))
-
-    # 4. Sleek TV Lower-Third Caption Bar (No top brand badge!)
-    ui_layer = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
-    udraw = ImageDraw.Draw(ui_layer)
-
-    # Bottom lower-third banner
-    udraw.rounded_rectangle([60, 622, 1220, 702], radius=12, fill=(15, 23, 42, 220), outline=(56, 189, 248, 200), width=2)
-    udraw.rounded_rectangle([60, 622, 72, 702], radius=6, fill=(250, 204, 21, 255))
-
-    canvas = Image.alpha_composite(canvas, ui_layer)
-    fdraw = ImageDraw.Draw(canvas)
-
-    font_paths = [
+    sans_bold_paths = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
     ]
-    font_path = next((p for p in font_paths if os.path.exists(p)), None)
-    f_loc = ImageFont.truetype(font_path, 18) if font_path else ImageFont.load_default()
-    f_cap = ImageFont.truetype(font_path, 26) if font_path else ImageFont.load_default()
+    sans_reg_paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    ]
+    serif_bold_paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+    ]
+    font_bold = next((p for p in sans_bold_paths if os.path.exists(p)), None)
+    font_reg = next((p for p in sans_reg_paths if os.path.exists(p)), font_bold)
+    font_serif = next((p for p in serif_bold_paths if os.path.exists(p)), font_bold)
 
-    loc_header = f"{short_loc.upper()}  •  ({scene_num}/{total_scenes})"[:65]
-    fdraw.text((92, 642), loc_header, fill=(125, 211, 252, 255), font=f_loc, anchor="lm")
-    clean_cap = (caption_text or short_loc)[:68]
-    fdraw.text((92, 676), clean_cap, fill=(255, 255, 255, 255), font=f_cap, anchor="lm")
+    def load_f(path, size):
+        return ImageFont.truetype(path, size) if path else ImageFont.load_default()
 
+    clean_cap = (caption_text or short_loc).strip()[:76]
+    loc_upper = short_loc.upper()[:42]
+    iw, ih = work_im.size
+    aspect = iw / float(max(1, ih))
+    t_id = theme_id % 5
+
+    # === THEME 0: FULL-SCREEN CINEMA (Điện ảnh tràn viền tối giản, không đóng khung công nghiệp) ===
+    if t_id == 0:
+        if aspect >= 1.32:
+            canvas = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).convert("RGBA")
+        else:
+            bg = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(28))
+            bg = ImageEnhance.Brightness(bg).enhance(0.45)
+            canvas = bg.convert("RGBA")
+            fg = ImageOps.contain(work_im, (1080, 680), method=Image.Resampling.LANCZOS)
+            canvas.paste(fg.convert("RGBA"), ((1280 - fg.size[0]) // 2, (720 - fg.size[1]) // 2))
+
+        # Ultra-smooth cinematic bottom gradient (transparent -> dark 72%)
+        grad = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+        gdraw = ImageDraw.Draw(grad)
+        for y in range(470, 720):
+            ratio = ((y - 470) / 250.0) ** 1.45
+            alpha = int(min(210, 210 * ratio))
+            gdraw.line([(0, y), (1280, y)], fill=(8, 12, 20, alpha))
+        canvas = Image.alpha_composite(canvas, grad)
+
+        fdraw = ImageDraw.Draw(canvas)
+        f_sub = load_f(font_reg, 17)
+        f_cap = load_f(font_bold, 30)
+        fdraw.text((70, 618), f"{loc_upper}   |   {scene_num:02d} / {total_scenes:02d}", fill=(226, 232, 240, 220), font=f_sub, anchor="lm")
+        fdraw.text((70, 660), clean_cap, fill=(255, 255, 255, 255), font=f_cap, anchor="lm")
+        # Thin gold cinematic underline
+        fdraw.rectangle([70, 690, 230, 694], fill=(245, 197, 66, 235))
+        return canvas.convert("RGB")
+
+    # === THEME 1: EDITORIAL TRAVEL MAGAZINE (Bố cục Tạp chí Split-Screen 32% / 68%) ===
+    if t_id == 1:
+        canvas = Image.new("RGBA", (1280, 720), (20, 32, 42, 255))
+        # Right 68% full photo panel (x: 410..1280)
+        panel_w, panel_h = 870, 720
+        if aspect >= 1.05:
+            photo_panel = ImageOps.fit(work_im, (panel_w, panel_h), method=Image.Resampling.LANCZOS).convert("RGBA")
+        else:
+            pbg = ImageOps.fit(work_im, (panel_w, panel_h), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(24))
+            pbg = ImageEnhance.Brightness(pbg).enhance(0.45).convert("RGBA")
+            pfg = ImageOps.contain(work_im, (panel_w - 40, panel_h - 40), method=Image.Resampling.LANCZOS)
+            pbg.paste(pfg.convert("RGBA"), ((panel_w - pfg.size[0]) // 2, (panel_h - pfg.size[1]) // 2))
+            photo_panel = pbg
+        canvas.paste(photo_panel, (410, 0))
+
+        # Left 32% Warm Editorial Slate/Cream panel
+        ed = ImageDraw.Draw(canvas)
+        ed.rectangle([0, 0, 410, 720], fill=(22, 34, 44, 255))
+        ed.rectangle([406, 0, 412, 720], fill=(217, 169, 91, 255))
+
+        f_num = load_f(font_serif, 52)
+        f_tag = load_f(font_bold, 17)
+        f_cap = load_f(font_serif, 28)
+        f_small = load_f(font_reg, 16)
+
+        ed.text((42, 88), f"{scene_num:02d}", fill=(217, 169, 91, 255), font=f_num, anchor="lm")
+        ed.line([(42, 132), (160, 132)], fill=(217, 169, 91, 180), width=2)
+        for li, l_txt in enumerate(wrap_text_lines(loc_upper, 24, 2)):
+            ed.text((42, 168 + li * 26), l_txt, fill=(148, 197, 214, 255), font=f_tag, anchor="lm")
+
+        cap_lines = wrap_text_lines(clean_cap, 20, 4)
+        start_y = 330 - (len(cap_lines) * 16)
+        for ci, c_line in enumerate(cap_lines):
+            ed.text((42, start_y + ci * 42), c_line, fill=(248, 250, 252, 255), font=f_cap, anchor="lm")
+
+        # Bottom progress bar on editorial sidebar
+        prog_w = int(320 * (scene_num / float(max(1, total_scenes))))
+        ed.rectangle([42, 650, 362, 654], fill=(51, 65, 85, 255))
+        ed.rectangle([42, 650, 42 + max(8, prog_w), 654], fill=(217, 169, 91, 255))
+        ed.text((42, 676), f"PHÂN CẢNH {scene_num}/{total_scenes}", fill=(148, 163, 184, 230), font=f_small, anchor="lm")
+        return canvas.convert("RGB")
+
+    # === THEME 2: HERITAGE CLASSIC SERIF (Di sản Cổ kính — Nền nâu ấm & Font Serif vàng đồng) ===
+    if t_id == 2:
+        bg = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(30))
+        bg = ImageEnhance.Brightness(ImageEnhance.Color(bg).enhance(0.75)).enhance(0.36)
+        warm_tint = Image.new("RGBA", (1280, 720), (38, 24, 14, 95))
+        canvas = Image.alpha_composite(bg.convert("RGBA"), warm_tint)
+
+        fg = ImageOps.contain(work_im, (1120, 545), method=Image.Resampling.LANCZOS)
+        fw, fh = fg.size
+        fx, fy = (1280 - fw) // 2, 28 + (555 - fh) // 2
+
+        draw = ImageDraw.Draw(canvas)
+        draw.rectangle([fx - 6, fy - 6, fx + fw + 6, fy + fh + 6], outline=(212, 175, 105, 220), width=2)
+        draw.rectangle([fx - 12, fy - 12, fx + fw + 12, fy + fh + 12], outline=(212, 175, 105, 110), width=1)
+        canvas.paste(fg.convert("RGBA"), (fx, fy))
+
+        fdraw = ImageDraw.Draw(canvas)
+        f_loc = load_f(font_serif, 17)
+        f_cap = load_f(font_serif, 27)
+        fdraw.line([(180, 618), (1100, 618)], fill=(212, 175, 105, 150), width=1)
+        fdraw.text((640, 642), f"—  {loc_upper}  ({scene_num}/{total_scenes})  —", fill=(234, 197, 126, 255), font=f_loc, anchor="mm")
+        fdraw.text((640, 678), clean_cap, fill=(252, 248, 238, 255), font=f_cap, anchor="mm")
+        return canvas.convert("RGB")
+
+    # === THEME 3: MODERN FROSTED GLASS (Thẻ kính mờ bo tròn hiện đại + Thanh tiến độ đáy) ===
+    if t_id == 3:
+        if aspect >= 1.32:
+            canvas = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).convert("RGBA")
+        else:
+            bg = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(24))
+            bg = ImageEnhance.Brightness(bg).enhance(0.58).convert("RGBA")
+            fg = ImageOps.contain(work_im, (1100, 660), method=Image.Resampling.LANCZOS)
+            bg.paste(fg.convert("RGBA"), ((1280 - fg.size[0]) // 2, (720 - fg.size[1]) // 2))
+            canvas = bg
+
+        # Frosted glass region in bottom-left
+        box = (48, 588, 980, 690)
+        cropped_glass = canvas.crop(box).filter(ImageFilter.GaussianBlur(14))
+        glass_tint = Image.new("RGBA", cropped_glass.size, (15, 23, 42, 155))
+        frosted = Image.alpha_composite(cropped_glass, glass_tint)
+        mask = Image.new("L", cropped_glass.size, 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, cropped_glass.size[0], cropped_glass.size[1]], radius=18, fill=255)
+        canvas.paste(frosted, (box[0], box[1]), mask)
+
+        ui = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+        udraw = ImageDraw.Draw(ui)
+        udraw.rounded_rectangle(list(box), radius=18, outline=(255, 255, 255, 110), width=2)
+        # Sleek bottom progress bar
+        prog_px = int(1280 * (scene_num / float(max(1, total_scenes))))
+        udraw.rectangle([0, 714, 1280, 720], fill=(15, 23, 42, 160))
+        udraw.rectangle([0, 714, max(16, prog_px), 720], fill=(56, 189, 248, 245))
+        canvas = Image.alpha_composite(canvas, ui)
+
+        fdraw = ImageDraw.Draw(canvas)
+        f_loc = load_f(font_bold, 16)
+        f_cap = load_f(font_bold, 25)
+        fdraw.text((76, 616), f"{loc_upper}  •  {scene_num}/{total_scenes}", fill=(186, 230, 253, 255), font=f_loc, anchor="lm")
+        fdraw.text((76, 656), clean_cap[:60], fill=(255, 255, 255, 255), font=f_cap, anchor="lm")
+        return canvas.convert("RGB")
+
+    # === THEME 4: DYNAMIC COLOR-MATCHED FRAME (Phối màu tự động theo tông màu chủ đạo của ảnh) ===
+    accent_rgb = extract_dominant_accent_rgb(work_im)
+    bg = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(26))
+    bg = ImageEnhance.Brightness(bg).enhance(0.46)
+    canvas = bg.convert("RGBA")
+
+    fg = ImageOps.contain(work_im, (1140, 560), method=Image.Resampling.LANCZOS)
+    fw, fh = fg.size
+    fx, fy = (1280 - fw) // 2, 24 + (570 - fh) // 2
+
+    shadow = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rounded_rectangle([fx + 8, fy + 10, fx + fw + 14, fy + fh + 14], radius=12, fill=(0, 0, 0, 150))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(9))
+    canvas = Image.alpha_composite(canvas, shadow)
+
+    cdraw = ImageDraw.Draw(canvas)
+    cdraw.rounded_rectangle([fx - 4, fy - 4, fx + fw + 4, fy + fh + 4], radius=8, fill=(*accent_rgb, 235))
+    canvas.paste(fg.convert("RGBA"), (fx, fy))
+
+    ui = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+    udraw = ImageDraw.Draw(ui)
+    udraw.rounded_rectangle([60, 620, 1220, 702], radius=14, fill=(14, 18, 28, 224), outline=(*accent_rgb, 210), width=2)
+    udraw.rounded_rectangle([60, 620, 74, 702], radius=7, fill=(*accent_rgb, 255))
+    canvas = Image.alpha_composite(canvas, ui)
+
+    fdraw = ImageDraw.Draw(canvas)
+    f_loc = load_f(font_bold, 18)
+    f_cap = load_f(font_bold, 26)
+    fdraw.text((94, 642), f"{loc_upper}  •  ({scene_num}/{total_scenes})", fill=(*accent_rgb, 255), font=f_loc, anchor="lm")
+    fdraw.text((94, 676), clean_cap[:68], fill=(255, 255, 255, 255), font=f_cap, anchor="lm")
     return canvas.convert("RGB")
 
 
@@ -1704,30 +2078,33 @@ def verify_photo_candidates_with_gemini_vision(
     short_loc: str,
     scene_idx: int,
     is_main_loc: bool = True,
-) -> int:
-    """Have Gemini Vision inspect both the image pixels AND its web title/source metadata to guarantee 100% exact location match and 0 watermarks."""
+    narration: str = "",
+) -> tuple[int, int]:
+    """Inspect candidate photos + metadata against the FULL SPOKEN NARRATION and require relevance_score >= 7/10 for strict voice-to-photo matching."""
     if not candidates:
-        return -1
+        return -1, 0
     loc_rule = (
-        f"- QUAN TRỌNG SỐ 1 (ĐÚNG ĐỊA ĐIỂM 100%): Phân cảnh này đang nói trực tiếp về '{short_loc}'. Hãy kiểm tra kỹ cả bức ảnh và dòng [Tiêu đề/Nguồn web] đi kèm của từng ứng viên. Nếu tiêu đề/nguồn web hoặc hình ảnh cho thấy đây là một ngôi đền/chùa/địa điểm KHÁC (không phải '{short_loc}'), BẮT BUỘC LOẠI BỎ NGAY!"
+        f"- QUAN TRỌNG SỐ 1 (ĐÚNG ĐỊA ĐIỂM 100%): Phân cảnh này đang nói trực tiếp về '{short_loc}'. Kiểm tra kỹ cả bức ảnh và dòng [Tiêu đề/Nguồn web]. Nếu là ngôi đền/chùa/địa điểm KHÁC -> LOẠI NGAY!"
         if is_main_loc
-        else f"- QUAN TRỌNG SỐ 1 (KHỚP NỘI DUNG CÂU NÓI): Phân cảnh này đang minh họa cho '{query_vi}' ('{cap}'). Hãy kiểm tra kỹ hình ảnh và dòng [Tiêu đề/Nguồn web] để chọn bức ảnh khớp chính xác với địa danh hoặc lễ vật/cung đường đang được nhắc tới!"
+        else f"- QUAN TRỌNG SỐ 1 (KHỚP CHÍNH XÁC NỘI DUNG VOICE): Phân cảnh này đang minh họa cho '{query_vi}'. Chỉ chọn ảnh đúng vật thể / lễ vật / cung đường / địa điểm lân cận được nhắc trong câu voice!"
     )
+    voice_line = f"Lời bình Voice đang đọc: \"{narration}\"\n" if narration else ""
     parts = [
         {
             "text": (
                 f"Bạn là Kiểm duyệt viên Hình ảnh Nghiêm ngặt cho phóng sự du lịch Việt Nam về '{short_loc}'.\n"
-                f"Phân cảnh hiện tại: '{cap}' (Truy vấn: '{query_vi}').\n"
+                f"{voice_line}"
+                f"Tiêu đề phân cảnh: '{cap}' (Từ khóa tìm: '{query_vi}').\n"
                 f"Dưới đây là {len(candidates)} bức ảnh ứng viên đánh số từ 0 đến {len(candidates)-1}.\n"
-                "Hãy KIỂM TRA KÉP (CẢ HÌNH ẢNH LẪN TIÊU ĐỀ/NGUỒN WEB) và LOẠI BỎ NGAY những ảnh mắc 1 trong các lỗi sau:\n"
+                "Hãy KIỂM TRA KÉP (CẢ HÌNH ẢNH LẪN TIÊU ĐỀ/NGUỒN WEB) và LOẠI BỎ NGAY những ảnh mắc lỗi:\n"
                 f"{loc_rule}\n"
-                "- Có gắn logo hình mờ (watermark) của báo chí, trang web, fanpage hoặc cửa hàng ở góc/giữa ảnh.\n"
-                "- Có chữ quảng cáo, số điện thoại (09..., 08...), mã sản phẩm (Mã:...), bảng giá, khung chữ banner.\n"
-                "- Là ảnh chụp sản phẩm buôn bán rời rạc (ngói, gạch, gốm sứ, chai lọ) hoặc ảnh bản đồ/sơ đồ/văn bản.\n"
-                "- Là ảnh núi non/chùa chiền Trung Quốc (như chùa treo vách núi đá dựng đứng kiểu Trung Quốc) hoặc ảnh giả tưởng AI.\n\n"
-                "Hãy chọn ra 1 bức ảnh ĐÚNG ĐỊA ĐIỂM 100%, SẠCH NHẤT, ĐẸP NHẤT VÀ KHỚP CÂU NÓI NHẤT.\n"
-                "Nếu tất cả ứng viên đều sai địa điểm hoặc dính watermark/quảng cáo, hãy trả về -1.\n"
-                "Trả về đúng JSON: {\"best_index\": số_nguyên_từ_0_đến_N_hoặc_-1}"
+                "- KHÔNG KHỚP với những gì câu Voice đang miêu tả (VD: Voice nói về cổng đền thì ảnh phải có cổng/mặt tiền; Voice nói về ban thờ/tượng thì ảnh phải chụp bên trong; Voice nói về mâm lễ thì ảnh phải có mâm lễ; Voice nói về đường đi/cao tốc thì ảnh phải là đường/cầu).\n"
+                "- Có gắn logo hình mờ (watermark) của báo chí, trang web, fanpage hoặc cửa hàng.\n"
+                "- Có chữ quảng cáo, số điện thoại (09..., 08...), mã sản phẩm, bảng giá, khung chữ banner.\n"
+                "- Ảnh sản phẩm buôn bán rời rạc, bản đồ/văn bản, núi/chùa Trung Quốc hoặc ảnh AI.\n\n"
+                "Hãy chọn ra 1 bức ảnh ĐÚNG ĐỊA ĐIỂM 100%, SẠCH NHẤT VÀ KHỚP CÂU VOICE NHẤT, đồng thời chấm điểm độ khớp thực tế với câu Voice từ 1 đến 10 ('relevance_score').\n"
+                "Nếu tất cả ứng viên đều sai địa điểm, dính watermark hoặc không khớp câu Voice (< 7 điểm), trả về best_index = -1.\n"
+                "Trả về đúng JSON: {\"best_index\": số_nguyên_hoặc_-1, \"relevance_score\": số_nguyên_1_đến_10}"
             )
         }
     ]
@@ -1753,13 +2130,17 @@ def verify_photo_candidates_with_gemini_vision(
                 txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt, flags=re.I).strip()
                 parsed = json.loads(txt)
                 if isinstance(parsed, dict):
-                    b_idx = parsed.get("best_index", 0)
-                    if isinstance(b_idx, int) and -1 <= b_idx < len(candidates):
-                        return b_idx
-                return 0
+                    b_idx = parsed.get("best_index", -1)
+                    rel_sc = int(parsed.get("relevance_score", 7) or 7)
+                    if isinstance(b_idx, int) and 0 <= b_idx < len(candidates):
+                        if rel_sc >= 7:
+                            return b_idx, rel_sc
+                        return -1, rel_sc
+                    return -1, 0
+                return 0, 7
         except Exception:
             continue
-    return 0
+    return 0, 7
 
 
 def extract_core_location_slug(short_loc: str) -> tuple[str, list[str]]:
@@ -1810,8 +2191,16 @@ def is_candidate_metadata_location_valid(
     return False, 0
 
 
-def search_and_download_scene_real_photo(query_vi: str, short_loc: str, used_urls: set, used_hashes: list[int], cap: str = "", scene_idx: int = 0):
-    """Search Google Maps (lh3) -> Google Images Web (udm=2) -> Bing Images with 3-Layer Location Lock so photos are 100% authentic and from the exact location."""
+def search_and_download_scene_real_photo(
+    query_vi: str,
+    short_loc: str,
+    used_urls: set,
+    used_hashes: list[int],
+    cap: str = "",
+    scene_idx: int = 0,
+    narration: str = "",
+):
+    """Search Google Maps (lh3) -> Google Images Web (udm=2) -> Bing Images with 3-Layer Location Lock & >=7/10 Voice-Narration Relevance."""
     import io
     from PIL import Image, ImageOps
 
@@ -1949,13 +2338,14 @@ def search_and_download_scene_real_photo(query_vi: str, short_loc: str, used_url
                 continue
 
         if valid_cands:
-            best_i = verify_photo_candidates_with_gemini_vision(
+            best_i, rel_sc = verify_photo_candidates_with_gemini_vision(
                 valid_cands,
                 clean_q,
                 cap or clean_q,
                 short_loc,
                 scene_idx,
                 is_main_loc=is_main_loc,
+                narration=narration,
             )
             if best_i >= 0 and best_i < len(valid_cands):
                 chosen = valid_cands[best_i]
@@ -2042,28 +2432,78 @@ def render_broadcast_transition_frame(prev_im, curr_im, ease: float, style_idx: 
     return Image.composite(curr_im, prev_im, mask)
 
 
-def build_hd_video_from_images(image_urls: list[str], audio_mp3: Path, duration_sec: float, out_mp4: Path, scenes: list | None = None, short_loc: str = "Du lịch Việt Nam", max_scenes: int = 16):
-    """Build a crisp 1280x720 HD video with 100% 1-to-1 scene alignment, raw PCM silence-snapped durations, and 5 rotating broadcast transitions."""
+def pick_best_semantic_web_fallback(
+    cached_web_ims: list[tuple],
+    narration: str,
+    cap: str,
+    search_q: str,
+    used_urls: set,
+    scene_idx: int,
+) -> tuple | None:
+    """Pick the semantically closest Vision-described web photo to the spoken narration instead of blind modulo index."""
+    if not cached_web_ims:
+        return None
+    q_tokens = set(
+        t for t in re.split(r"[^a-z0-9]+", to_unaccented_ascii(f"{narration} {cap} {search_q}").lower())
+        if len(t) >= 3 and t not in ("cua", "cho", "voi", "nhung", "trong", "khong", "duoc", "nhu", "khi", "noi", "den", "chua")
+    )
+    best_item = None
+    best_score = -1.0
+    for idx_w, item in enumerate(cached_web_ims):
+        wu, wim, wah, wdesc = item
+        d_tokens = set(t for t in re.split(r"[^a-z0-9]+", to_unaccented_ascii(wdesc).lower()) if len(t) >= 3)
+        overlap = len(q_tokens & d_tokens)
+        # Prefer unused photos slightly, then highest semantic overlap, then panoramic/scenic fallback
+        unused_bonus = 2.5 if wu not in used_urls else 0.0
+        scenic_bonus = 0.8 if any(k in to_unaccented_ascii(wdesc).lower() for k in ("toan canh", "khong gian", "khuon vien", "vinh", "cong")) else 0.0
+        score = overlap * 3.0 + unused_bonus + scenic_bonus - (idx_w * 0.01)
+        if score > best_score:
+            best_score = score
+            best_item = item
+    return best_item or cached_web_ims[scene_idx % len(cached_web_ims)]
+
+
+def build_hd_video_from_images(
+    image_urls: list[str],
+    audio_mp3: Path,
+    duration_sec: float,
+    out_mp4: Path,
+    scenes: list | None = None,
+    short_loc: str = "Du lịch Việt Nam",
+    max_scenes: int = 16,
+    web_image_items: list[dict] | None = None,
+):
+    """Build a crisp 1280x720 HD video with 1 of 5 rotating editorial design themes, Whisper-synced durations, and strict voice-matched photos."""
     import io
     from PIL import Image
+
+    # Randomly pick 1 of 5 distinct design themes for this video so every video looks fresh and bespoke!
+    theme_id = random.randint(0, 4)
+    print(f"Selected Video Design Theme #{theme_id}: {VIDEO_THEME_NAMES[theme_id]}")
 
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Referer": "https://dulichcheckin.com/",
     }
 
+    url_to_desc = {
+        str(it.get("url", "")): str(it.get("visual_desc") or it.get("desc") or "")
+        for it in (web_image_items or [])
+        if isinstance(it, dict)
+    }
+
     used_urls = set()
     used_hashes: list[int] = []
     used_web_indices = set()
 
-    # Pre-cache valid web images so fallback is always instant and guaranteed 100% non-empty
+    # Pre-cache valid web images along with their Vision descriptions for semantic matching
     cached_web_ims = []
     for wu in image_urls[:16]:
         try:
             r = requests.get(wu, headers=headers, timeout=12)
             if r.status_code == 200 and len(r.content) > 6000:
                 wim = Image.open(io.BytesIO(r.content)).convert("RGB")
-                cached_web_ims.append((wu, wim, compute_image_ahash(wim)))
+                cached_web_ims.append((wu, wim, compute_image_ahash(wim), url_to_desc.get(wu, short_loc)))
         except Exception:
             continue
 
@@ -2088,7 +2528,7 @@ def build_hd_video_from_images(image_urls: list[str], audio_mp3: Path, duration_
         raw_im = None
         chosen_url = ""
 
-        # 1. Try authentic in-article web photo first if valid and not yet used
+        # 1. Try authentic Vision-cataloged in-article web photo first if valid and not yet used
         if isinstance(web_idx, int) and 0 <= web_idx < len(image_urls) and web_idx not in used_web_indices:
             candidate_u = image_urls[web_idx]
             if candidate_u not in used_urls:
@@ -2106,42 +2546,41 @@ def build_hd_video_from_images(image_urls: list[str], audio_mp3: Path, duration_
                 except Exception:
                     pass
 
-        # 2. If scene needs an external photo (or web_idx was -1 / already used), search Google Maps/Images + Bing & verify with Gemini Vision!
+        # 2. Search Google Maps/Images + Bing & require >= 7/10 Gemini Vision relevance against the FULL spoken narration!
         if raw_im is None and search_q:
-            raw_im, ext_u = search_and_download_scene_real_photo(search_q, short_loc, used_urls, used_hashes, cap=cap, scene_idx=idx)
+            raw_im, ext_u = search_and_download_scene_real_photo(
+                search_q, short_loc, used_urls, used_hashes, cap=cap, scene_idx=idx, narration=narr_txt
+            )
             if raw_im is not None:
-                chosen_url = f"[VISION_VERIFIED_SEARCH: '{search_q}'] {ext_u}"
+                chosen_url = f"[VISION_MATCH>=7: '{search_q}'] {ext_u}"
 
-        # 3. Fallback: pick any remaining unused photo from cached_web_ims / image_urls pool
+        # 3. Second external search with caption + short_loc if primary query didn't reach >= 7/10 relevance
         if raw_im is None:
-            for pool_i, (pool_u, pool_im, pool_ah) in enumerate(cached_web_ims):
-                if pool_u in used_urls:
-                    continue
-                if "dulichcheckin.com" not in pool_u and has_bottom_title_banner(pool_im):
-                    continue
-                if not is_near_duplicate_hash(pool_ah, used_hashes, max_dist=5):
-                    raw_im = pool_im
-                    chosen_url = f"[POOL #{pool_i}] {pool_u}"
-                    used_web_indices.add(pool_i)
-                    used_urls.add(pool_u)
-                    used_hashes.append(pool_ah)
-                    break
-
-        # 4. Second external search with caption + short_loc if pool is exhausted
-        if raw_im is None:
-            raw_im, ext_u = search_and_download_scene_real_photo(f"{cap} {short_loc}", short_loc, used_urls, used_hashes, cap=cap, scene_idx=idx)
+            raw_im, ext_u = search_and_download_scene_real_photo(
+                f"{cap} {short_loc}", short_loc, used_urls, used_hashes, cap=cap, scene_idx=idx, narration=narr_txt
+            )
             if raw_im is not None:
-                chosen_url = f"[CAPTION_SEARCH: '{cap}'] {ext_u}"
+                chosen_url = f"[CAPTION_MATCH>=7: '{cap}'] {ext_u}"
 
-        # 5. GUARANTEED 1-TO-1 EXACT-LOCATION DETAIL FRAMING FALLBACK (Never take a wrong temple's photo and never skip a scene!)
+        # 4. Semantic Vision-Description Fallback: pick the most semantically relevant authentic photo of this exact location!
         if raw_im is None and cached_web_ims:
-            fb_u, fb_im, _ = cached_web_ims[idx % len(cached_web_ims)]
-            raw_im = create_architectural_detail_crop(fb_im, idx)
-            chosen_url = f"[EXACT_LOC_DETAIL_CROP #{idx % 4}] {fb_u}"
+            best_fb = pick_best_semantic_web_fallback(cached_web_ims, narr_txt, cap, search_q, used_urls, idx)
+            if best_fb is not None:
+                fb_u, fb_im, fb_ah, _ = best_fb
+                if fb_u not in used_urls and not is_near_duplicate_hash(fb_ah, used_hashes, max_dist=5):
+                    raw_im = fb_im
+                    used_urls.add(fb_u)
+                    used_hashes.append(fb_ah)
+                    chosen_url = f"[SEMANTIC_WEB_MATCH] {fb_u}"
+                else:
+                    raw_im = create_architectural_detail_crop(fb_im, idx)
+                    chosen_url = f"[SEMANTIC_DETAIL_CROP #{idx % 4}] {fb_u}"
 
         if raw_im is not None:
             scene_num = len(tv_frames) + 1
-            tv_frame = render_tv_frame_1280x720(raw_im, cap, short_loc, scene_num, total_spec_count, zoom_center=False)
+            tv_frame = render_tv_frame_1280x720(
+                raw_im, cap, short_loc, scene_num, total_spec_count, zoom_center=False, theme_id=theme_id
+            )
             if idx == 0:
                 tv_frame.save(WORK_DIR / "slide_0.jpg", "JPEG", quality=93)
             tv_frames.append(tv_frame)
@@ -2533,9 +2972,13 @@ def get_or_build_hd_video(article: dict, slug: str, now_str: str) -> tuple[Path,
     style_dir = (
         "Hãy đọc đoạn podcast du lịch sau bằng giọng nữ tiếng Việt tự nhiên, ngọt ngào, ấm áp, nhịp độ vừa phải, có nhấn nhá truyền cảm và ngắt nghỉ sâu lắng như biên tập viên chương trình du lịch trên truyền hình:"
     )
-    duration = call_gemini_tts_to_mp3(speech, style_dir, mp3_path, key_offset=2, scenes=master_data.get("scenes"))
-    print(f"Generated Video Voice MP3 (with Studio BGM): {mp3_path.name} ({duration:.1f}s)")
-    build_hd_video_from_images(article["images"], mp3_path, duration, mp4_path, master_data.get("scenes"), short_loc)
+    duration = call_gemini_tts_to_mp3(
+        speech, style_dir, mp3_path, key_offset=2, scenes=master_data.get("scenes"), bgm_hint=article["h1"]
+    )
+    print(f"Generated Video Voice MP3 (with Real Studio BGM): {mp3_path.name} ({duration:.1f}s)")
+    build_hd_video_from_images(
+        article["images"], mp3_path, duration, mp4_path, master_data.get("scenes"), short_loc, web_image_items=article.get("image_items")
+    )
     print(f"Built HD MP4: {mp4_path.name} ({mp4_path.stat().st_size / 1024 / 1024:.2f} MB)")
     mp4_release_url, _ = upload_mp3_to_github_release(mp4_path)
     print(f"Uploaded HD MP4 to GitHub Release cache: {mp4_release_url}")
@@ -2589,9 +3032,13 @@ def main():
                 "Hãy đọc đoạn podcast du lịch sau bằng giọng nữ tiếng Việt tự nhiên, ngọt ngào, ấm áp, nhịp độ vừa phải, có nhấn nhá truyền cảm và ngắt nghỉ sâu lắng như biên tập viên chương trình du lịch trên truyền hình:"
             )
             if ch1_sp and ch2_sp:
-                duration = call_gemini_tts_two_chapters_to_mp3(ch1_sp, ch2_sp, style_dir, mp3_path, key_offset=channels.index(ch))
+                duration = call_gemini_tts_two_chapters_to_mp3(
+                    ch1_sp, ch2_sp, style_dir, mp3_path, key_offset=channels.index(ch), bgm_hint=article["h1"]
+                )
             else:
-                duration = call_gemini_tts_to_mp3(speech, style_dir, mp3_path, key_offset=channels.index(ch))
+                duration = call_gemini_tts_to_mp3(
+                    speech, style_dir, mp3_path, key_offset=channels.index(ch), bgm_hint=article["h1"]
+                )
             print(f"Generated 3-5 Min Podcast MP3 (2 Chapters + Studio BGM): {mp3_path.name} ({duration:.1f}s)")
 
             mp3_url, mp3_size = upload_mp3_to_github_release(mp3_path)
@@ -2642,15 +3089,15 @@ def main():
             yt_full_desc = enforce_varied_bare_link_plain(yt_raw_desc, article_url, yt_short_loc, max_chars=4600)
             yt_tags = safe_str(yt_data.get("tags")) or f"du lịch checkin, {yt_short_loc}, du lịch việt nam"
 
-            # Build dedicated ~5 minute (4-chunk, 40 scenes) HD video with Whisper Word-Timestamp Sync & Boosted Studio BGM
+            # Build dedicated ~5 minute (2 uniform chapters, 40 scenes) HD video with Locked TTS Model + Loudness Match + Real Studio BGM + Whisper Sync
             file_tag = "preview-5min" if is_preview else "youtube-5min"
             yt_mp3_path = WORK_DIR / f"{slug}-{file_tag}.mp3"
             ckpt = (read_status_json().get(article_url) or {}).get("yt_checkpoint") or {}
             yt_duration = 0.0
-            saved_durs = ckpt.get("scene_durations_v3")
+            saved_durs = ckpt.get("scene_durations_v4")
             all_scenes_list = yt_data.get("scenes") or []
 
-            if ckpt.get("whisper_4chunk_v3") and ckpt.get("voice_mp3_url") and ckpt.get("voice_duration_sec") and isinstance(saved_durs, list) and len(saved_durs) == len(all_scenes_list):
+            if ckpt.get("uniform_bgm_v4") and ckpt.get("voice_mp3_url") and ckpt.get("voice_duration_sec") and isinstance(saved_durs, list) and len(saved_durs) == len(all_scenes_list):
                 try:
                     vr = requests.get(ckpt["voice_mp3_url"], timeout=45)
                     if vr.status_code == 200 and len(vr.content) > 50000:
@@ -2659,7 +3106,7 @@ def main():
                         for sc_obj, d_val in zip(all_scenes_list, saved_durs):
                             if isinstance(sc_obj, dict):
                                 sc_obj["exact_duration_sec"] = float(d_val)
-                        print(f"Resumed 5-Min Voice MP3 + Exact Whisper Scene Durations from checkpoint ({yt_duration:.1f}s): {ckpt['voice_mp3_url']}")
+                        print(f"Resumed 5-Min Uniform Voice MP3 + Exact Whisper Scene Durations from checkpoint ({yt_duration:.1f}s): {ckpt['voice_mp3_url']}")
                 except Exception:
                     yt_duration = 0.0
 
@@ -2674,6 +3121,7 @@ def main():
                         style_dir,
                         yt_mp3_path,
                         key_offset=1,
+                        bgm_hint=article["h1"],
                     )
                 else:
                     ch1_speech = safe_str(yt_data.get("chapter1_speech") or yt_data.get("speech_script"), "\n\n")
@@ -2686,13 +3134,14 @@ def main():
                         key_offset=3,
                         scenes_ch1=yt_data.get("scenes_ch1"),
                         scenes_ch2=yt_data.get("scenes_ch2"),
+                        bgm_hint=article["h1"],
                     )
-                print(f"Generated Dedicated 5-Min Voice MP3 (4 Chunks + Whisper Word-Timestamp Sync + Boosted Studio BGM): {yt_mp3_path.name} ({yt_duration:.1f}s)")
+                print(f"Generated Dedicated 5-Min Uniform Voice MP3 (Locked Model + Whisper Sync + Real Studio BGM): {yt_mp3_path.name} ({yt_duration:.1f}s)")
                 voice_rel_url, _ = upload_mp3_to_github_release(yt_mp3_path)
                 ckpt["voice_mp3_url"] = voice_rel_url
                 ckpt["voice_duration_sec"] = round(yt_duration, 1)
-                ckpt["whisper_4chunk_v3"] = True
-                ckpt["scene_durations_v3"] = [float(sc.get("exact_duration_sec", 7.5)) for sc in all_scenes_list if isinstance(sc, dict)]
+                ckpt["uniform_bgm_v4"] = True
+                ckpt["scene_durations_v4"] = [float(sc.get("exact_duration_sec", 7.5)) for sc in all_scenes_list if isinstance(sc, dict)]
                 update_status_json(article_url, "yt_checkpoint", ckpt)
 
             yt_mp4_path = WORK_DIR / f"{slug}-{file_tag}.mp4"
@@ -2704,6 +3153,7 @@ def main():
                 yt_data.get("scenes"),
                 yt_short_loc,
                 max_scenes=44,
+                web_image_items=article.get("web_image_items"),
             )
             print(f"Built Dedicated 42-Scene Real-Photo HD MP4: {yt_mp4_path.name} ({yt_mp4_path.stat().st_size / 1024 / 1024:.2f} MB)")
             yt_mp4_url, _ = upload_mp3_to_github_release(yt_mp4_path)
