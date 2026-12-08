@@ -838,18 +838,66 @@ def normalize_voice_pcm_chunk(pcm_bytes: bytes, sample_rate: int) -> bytes:
     return pcm_bytes
 
 
+def validate_pcm_speech_health(pcm_bytes: bytes, sample_rate: int, word_count: int) -> tuple[bool, str]:
+    """Reject TTS outputs that suffer from dead-silence hallucination or truncated speech."""
+    import array
+
+    if not pcm_bytes or len(pcm_bytes) < sample_rate * 4:
+        return False, f"too short ({len(pcm_bytes)} bytes)"
+    num_samples = len(pcm_bytes) // 2
+    actual_dur = num_samples / float(max(1, sample_rate))
+    min_expected_dur = max(6.0, word_count * 0.22)
+    if actual_dur < min_expected_dur:
+        return False, f"truncated audio ({actual_dur:.1f}s < expected {min_expected_dur:.1f}s for {word_count} words)"
+
+    samples = array.array("h")
+    samples.frombytes(pcm_bytes[: num_samples * 2])
+    frame_len = max(1, sample_rate // 10)  # 0.1s frames
+    total_frames = len(samples) // frame_len
+    if total_frames < 10:
+        return False, "too few audio frames"
+
+    silent_run = 0
+    max_silent_run = 0
+    non_silent_frames = 0
+    for f_i in range(total_frames):
+        st = f_i * frame_len
+        seg = samples[st : st + frame_len]
+        peak = max(abs(min(seg)), abs(max(seg)))
+        if peak < 260:
+            silent_run += 1
+            if silent_run > max_silent_run:
+                max_silent_run = silent_run
+        else:
+            silent_run = 0
+            non_silent_frames += 1
+
+    max_silence_sec = max_silent_run * 0.1
+    non_silent_ratio = non_silent_frames / float(total_frames)
+    if max_silence_sec > 3.5:
+        return False, f"dead silence gap detected ({max_silence_sec:.1f}s continuous silence)"
+    if non_silent_ratio < 0.42:
+        return False, f"low speech density ({non_silent_ratio:.2f})"
+    return True, f"OK ({actual_dur:.1f}s, max_gap={max_silence_sec:.1f}s, speech={non_silent_ratio:.0%})"
+
+
 def call_gemini_tts_raw_pcm(
     speech_script: str,
     style_direction: str,
     key_offset: int = 0,
     locked_model: str | None = None,
 ) -> tuple[bytes, int, str]:
-    """Generate raw 16-bit mono PCM audio bytes + sample_rate + used_model. Locks to 1 model across chunks for voice consistency."""
+    """Generate raw 16-bit mono PCM audio bytes + sample_rate + used_model with dead-silence health guard."""
+    # Flatten blank lines into single spaces so Gemini TTS never hallucinates multi-second dead silence
+    clean_speech = re.sub(r"\s*\n+\s*", " ", str(speech_script or "")).strip()
+    clean_speech = re.sub(r"\s{2,}", " ", clean_speech)
+    word_count = len(clean_speech.split())
+
     consistency_prefix = (
-        "Hãy giữ nguyên một tông giọng, cao độ, âm lượng và tốc độ đọc ổn định xuyên suốt từ đầu đến cuối. "
+        "Hãy đọc liền mạch, tự nhiên, giữ nguyên một tông giọng, cao độ và tốc độ ổn định từ đầu đến cuối, không dừng im lặng kéo dài. "
         + style_direction
     )
-    full_prompt = f"{consistency_prefix}\n\n{speech_script}"
+    full_prompt = f"{consistency_prefix}\n{clean_speech}"
     if locked_model:
         tts_models = [locked_model, locked_model, locked_model]
     else:
@@ -857,8 +905,8 @@ def call_gemini_tts_raw_pcm(
     last_err = ""
     for m_idx, m_name in enumerate(tts_models):
         if m_idx > 0 and m_name == tts_models[m_idx - 1]:
-            wait_s = 8 * m_idx
-            print(f"{m_name} busy on pass {m_idx}, waiting {wait_s}s to keep voice model locked...")
+            wait_s = 6 * m_idx
+            print(f"{m_name} busy/retrying on pass {m_idx}, waiting {wait_s}s to keep voice model locked...")
             time.sleep(wait_s)
         for k_try in range(len(GEMINI_KEYS)):
             key = GEMINI_KEYS[(key_offset + m_idx + k_try) % len(GEMINI_KEYS)]
@@ -866,7 +914,6 @@ def call_gemini_tts_raw_pcm(
             payload = {
                 "contents": [{"parts": [{"text": full_prompt}]}],
                 "generationConfig": {
-                    "temperature": 0.25,
                     "responseModalities": ["AUDIO"],
                     "speechConfig": {
                         "voiceConfig": {
@@ -883,7 +930,14 @@ def call_gemini_tts_raw_pcm(
                     sr_m = re.search(r"rate=(\d+)", mime)
                     sample_rate = int(sr_m.group(1)) if sr_m else 24000
                     pcm_bytes = base64.b64decode(inline["data"])
-                    return pcm_bytes, sample_rate, m_name
+                    ok_health, health_msg = validate_pcm_speech_health(pcm_bytes, sample_rate, word_count)
+                    if ok_health:
+                        print(f"TTS Health Guard [{m_name}]: {health_msg}")
+                        return pcm_bytes, sample_rate, m_name
+                    last_err = f"TTS Health Guard rejected {m_name}: {health_msg}"
+                    print(f"WARNING: {last_err} -> retrying with next key...")
+                    time.sleep(2)
+                    continue
                 last_err = f"HTTP {r.status_code} ({m_name}): {r.text[:200]}"
                 if r.status_code in (429, 503):
                     time.sleep(3)
@@ -1020,25 +1074,55 @@ def call_gemini_tts_four_chunks_to_mp3(
     key_offset: int = 1,
     bgm_hint: str = "",
 ) -> float:
-    """Merge 4 scene chunks into 2 uniform studio-matched chapters (minimizing joins & locking 1 TTS model) with Whisper word alignment."""
+    """Voice each safe ~10-scene chunk (~200 words / ~75s) locked to 1 TTS model + studio loudness match + Whisper alignment + real MP3 BGM."""
     valid_chunks = [c for c in (chunks_scenes or []) if isinstance(c, list) and len(c) > 0]
     if not valid_chunks:
         raise ValueError("No valid scene chunks provided for TTS")
-    mid = max(1, len(valid_chunks) // 2)
-    ch1_scenes = [s for grp in valid_chunks[:mid] for s in grp]
-    ch2_scenes = [s for grp in valid_chunks[mid:] for s in grp]
-    ch1_script = "\n\n".join(str(s.get("narration", "")).strip() for s in ch1_scenes if isinstance(s, dict) and str(s.get("narration", "")).strip())
-    ch2_script = "\n\n".join(str(s.get("narration", "")).strip() for s in ch2_scenes if isinstance(s, dict) and str(s.get("narration", "")).strip())
-    return call_gemini_tts_two_chapters_to_mp3(
-        ch1_script,
-        ch2_script,
-        style_direction,
-        out_mp3,
-        key_offset=key_offset,
-        scenes_ch1=ch1_scenes,
-        scenes_ch2=ch2_scenes,
-        bgm_hint=bgm_hint,
-    )
+
+    pcm_parts = []
+    sr_main = 24000
+    locked_model = None
+    chunk_durs = []
+
+    for c_idx, c_scenes in enumerate(valid_chunks):
+        c_script = " ".join(
+            str(s.get("narration", "")).strip()
+            for s in c_scenes
+            if isinstance(s, dict) and str(s.get("narration", "")).strip()
+        )
+        if not c_script:
+            continue
+        pcm_c, sr_c, used_m = call_gemini_tts_raw_pcm(
+            c_script,
+            style_direction,
+            key_offset=key_offset + c_idx,
+            locked_model=locked_model,
+        )
+        if locked_model is None:
+            locked_model = used_m
+            sr_main = sr_c
+        pcm_c = normalize_voice_pcm_chunk(pcm_c, sr_main)
+        intro_pad = 1.20 if c_idx == 0 else 0.30
+        outro_pad = 1.80 if c_idx == len(valid_chunks) - 1 else 0.30
+        compute_scene_durations_from_raw_pcm(
+            pcm_c,
+            sr_main,
+            c_scenes,
+            add_intro_sec=intro_pad,
+            add_outro_sec=outro_pad,
+        )
+        c_dur = len(pcm_c) / float(max(1, sr_main * 2))
+        chunk_durs.append(f"{c_dur:.1f}s")
+        pcm_parts.append(pcm_c)
+
+    if not pcm_parts:
+        raise ValueError("All scene chunks were empty for TTS")
+
+    print(f"Voiced & Whisper-aligned {len(pcm_parts)} Safe Chunks on locked model [{locked_model}]: {' + '.join(chunk_durs)}")
+    pause_samples = int(sr_main * 0.60)
+    pause_bytes = b"\x00\x00" * pause_samples
+    combined_pcm = pause_bytes.join(pcm_parts)
+    return finalize_pcm_to_mp3_with_bgm(combined_pcm, sr_main, out_mp3, bgm_hint=bgm_hint)
 
 
 def has_vietnamese_accents(text: str) -> bool:
@@ -1420,51 +1504,64 @@ Trả về đúng JSON với 4 khóa: "short_location_name", "title", "descripti
             (
                 "chunk_1",
                 1,
-                "CẢNH 1 ĐẾN CẢNH 10: MỞ ĐẦU, VỊ TRÍ ĐỊA LÝ, VỊNH BIỂN/CẢNH QUAN XUNG QUANH, LỊCH SỬ HÌNH THÀNH & SỰ TÍCH NHÂN VẬT THỜ PHỤNG",
-                "Khám phá mở đầu ấn tượng, vị trí địa lý cụ thể, khung cảnh thiên nhiên vịnh biển/cảng tàu xung quanh, lịch sử hình thành ngôi đền/di tích và câu chuyện sự tích nhân vật lịch sử được thờ phụng.",
+                "PHẦN 1/4 (CẢNH 1-10): MỞ ĐẦU, VỊ TRÍ ĐỊA LÝ, CẢNH QUAN BAO QUÁT & LỊCH SỬ / SỰ TÍCH",
+                "CHỈ nói về: (1) Lời chào mở đầu ấn tượng và vị trí địa lý cụ thể, (2) Khung cảnh thiên nhiên/vịnh biển/cảnh quan xung quanh, (3) Lịch sử hình thành di tích và câu chuyện sự tích nhân vật thờ phụng. KHÔNG nói trước sang kiến trúc chi tiết, sắm lễ hay lịch trình.",
                 [i for i in range(0, min(3, len(web_items)))],
             ),
             (
                 "chunk_2",
                 2,
-                "CẢNH 11 ĐẾN CẢNH 20: KHÁM PHÁ CHI TIẾT CỔNG ĐỀN, CẦU ĐÁ, KIẾN TRÚC CHÍNH ĐIỆN, CÁC BAN THỜ, ĐỘNG SƠN TRANG & GIẾNG TIÊN",
-                "Đi sâu miêu tả trực quan từng hạng mục kiến trúc từ ngoài vào trong: cổng tam quan, cầu đá, sân đền, kiến trúc chính điện, các ban thờ bên trong, khu vực Động Sơn Trang, Giếng Tiên và thế phong thủy.",
+                "PHẦN 2/4 (CẢNH 11-20): HÀNH TRÌNH KIẾN TRÚC TỪ NGOÀI VÀO TRONG, CÁC BAN THỜ & ĐIỂM NHẤN KHÔNG GIAN",
+                "CHỈ đi sâu miêu tả trực quan từng hạng mục kiến trúc theo trình tự bước chân từ ngoài vào trong: cổng tam quan/lối vào, cầu đá/sân đền, chính điện, các ban thờ/tượng thờ chính, Động Sơn Trang, Giếng Tiên và thế phong thủy. TUYỆT ĐỐI KHÔNG nhắc lại vị trí địa lý hay lịch sử sự tích đã kể ở Phần 1.",
                 [i for i in range(3, min(7, len(web_items)))],
             ),
             (
                 "chunk_3",
                 3,
-                "CẢNH 21 ĐẾN CẢNH 30: LỄ HỘI TRUYỀN THỐNG, THỜI ĐIỂM ĐẸP NHẤT, GIỜ MỞ CỬA, LỘ TRÌNH DI CHUYỂN & HƯỚNG DẪN SẮM LỄ CHI TIẾT",
-                "Chia sẻ chi tiết về lễ hội truyền thống hằng năm, thời điểm đi lễ lý tưởng, giờ mở cửa, hướng dẫn lộ trình di chuyển (cao tốc, cầu, bến cảng) và hướng dẫn sắm lễ đầy đủ (lễ chay hương hoa ngũ quả, lễ mặn, lễ Sơn Trang, lễ ban Công Đồng).",
+                "PHẦN 3/4 (CẢNH 21-30): LỄ HỘI, THỜI ĐIỂM ĐẸP, GIỜ MỞ CỬA, LỘ TRÌNH DI CHUYỂN & HƯỚNG DẪN SẮM LỄ",
+                "CHỈ chia sẻ thông tin thực tế đi lại & chuẩn bị: lễ hội truyền thống hằng năm, thời điểm tham quan lý tưởng, giờ mở cửa/giá vé, lộ trình di chuyển chi tiết (cao tốc, cầu, bến cảng) và cách sắm lễ đầy đủ (lễ chay hương hoa ngũ quả, lễ mặn, lễ Sơn Trang, ban Công Đồng). TUYỆT ĐỐI KHÔNG miêu tả lại kiến trúc hay sự tích đã nói ở Phần 1-2.",
                 [i for i in range(7, min(10, len(web_items)))],
             ),
             (
                 "chunk_4",
                 4,
-                "CẢNH 31 ĐẾN CẢNH 40: KINH NGHIỆM XIN NƯỚC GIẾNG TIÊN, VĂN KHẤN, LƯU Ý TRANG PHỤC, ĐỊA ĐIỂM DU LỊCH LÂN CẬN & LỜI KẾT",
-                "Hướng dẫn trình tự dâng hương và đọc văn khấn, nghi thức xin nước Giếng Tiên cầu bình an, lưu ý trang phục ứng xử, gợi ý kết hợp tham quan các địa điểm nổi tiếng lân cận có trong bài (như Đền Cửa Ông, Chùa Cái Bầu, Bãi Dài Vân Đồn, Đảo Quan Lạn...) cùng đặc sản địa phương và lời chào kết.",
+                "PHẦN 4/4 (CẢNH 31-40): TRÌNH TỰ DÂNG HƯƠNG, VĂN KHẤN, LƯU Ý ỨNG XỬ, ĐIỂM LÂN CẬN, ĐẶC SẢN & LỜI KẾT",
+                "CHỈ nói về: trình tự dâng hương & đọc văn khấn, nghi thức xin nước/lộc (nếu có trong bài), lưu ý trang phục và ứng xử nơi linh thiêng, gợi ý kết hợp tham quan các địa điểm lân cận có trong bài, đặc sản địa phương và lời chào kết ấm áp. TUYỆT ĐỐI KHÔNG lặp lại cách sắm lễ, đường đi hay kiến trúc đã nói ở Phần 1-3.",
                 [i for i in range(10, len(web_items))],
             ),
         ]
 
+        if not ckpt.get("script_v5"):
+            for old_k in ("chunk_1", "chunk_2", "chunk_3", "chunk_4"):
+                ckpt.pop(old_k, None)
+
         all_chunks_scenes = []
         used_web_global = set()
+        covered_points = []
         for ck_key, ck_idx, ck_title, ck_focus, allowed_web_list in chunk_specs:
             saved_scenes = ckpt.get(ck_key)
-            if isinstance(saved_scenes, list) and len(saved_scenes) >= 8:
-                print(f"Resuming {ck_key} ({len(saved_scenes)} scenes) from checkpoint!")
+            if ckpt.get("script_v5") and isinstance(saved_scenes, list) and len(saved_scenes) >= 8:
+                print(f"Resuming {ck_key} v5 ({len(saved_scenes)} scenes) from checkpoint!")
                 chunk_scenes = saved_scenes
             else:
                 avail_web = [i for i in allowed_web_list if i not in used_web_global]
                 avail_str = ", ".join(str(i) for i in avail_web) if avail_web else "Không dùng ảnh web ở phần này (đặt tất cả web_image_index = -1)"
+                prev_block = ""
+                if covered_points:
+                    prev_lines = "\n".join(covered_points[-30:])
+                    prev_block = (
+                        "\nCÁC Ý ĐÃ TRÌNH BÀY Ở CÁC PHẦN TRƯỚC (TUYỆT ĐỐI CẤM LẶP LẠI Ý, THÔNG TIN HOẶC CÂU NÓI TƯƠNG TỰ):\n"
+                        f"{prev_lines}\n"
+                    )
                 prompt_ck = f"""{base}
 
 DANH SÁCH ẢNH GỐC BÀI WEB ĐƯỢC PHÉP CHỌN TRONG PHẦN NÀY (CHỈ ĐƯỢC CHỌN TRONG CÁC SỐ NÀY: [{avail_str}]):
 {web_catalog}
-
-NHIỆM VỤ PHẦN {ck_idx}/4 CHO PHÓNG SỰ VIDEO YOUTUBE HD TRÊN 5 PHÚT ({ck_title}):
-1. Hãy viết ĐÚNG 10 PHÂN CẢNH ("scenes") nối tiếp mạch phóng sự, mỗi phân cảnh có lời bình ("narration") dài 19-23 từ (~7.5 giây/cảnh):
-   - Nội dung trọng tâm của 10 cảnh này: {ck_focus}
+{prev_block}
+NHIỆM VỤ {ck_title} CHO PHÓNG SỰ VIDEO YOUTUBE HD TRÊN 5 PHÚT:
+1. Hãy viết ĐÚNG 10 PHÂN CẢNH ("scenes") nối tiếp mạch phóng sự logic, mỗi phân cảnh có lời bình ("narration") dài 19-23 từ (~7.5 giây/cảnh):
+   - Phạm vi nội dung BẮT BUỘC của 10 cảnh này: {ck_focus}
+   - QUY TẮC CHỐNG TRÙNG LẶP 100%: Mỗi cảnh trong 10 cảnh phải mang MỘT thông tin MỚI, nối tiếp mạch tự nhiên từ cảnh trước; tuyệt đối không nói đi nói lại cùng 1 ý, không giới thiệu lại tên/vị trí/sự tích đã nói ở các phần trước.
 2. {photo_rules}
    - Khi nói về địa điểm tham quan lân cận (VD: Đền Cửa Ông, Chùa Cái Bầu, Bãi Dài Vân Đồn...) hoặc lễ vật (mâm lễ chay hoa tươi ngũ quả, mâm lễ Sơn Trang, mâm lễ xôi gà) -> ghi ĐÚNG tên địa điểm lân cận / mâm lễ đó làm `"search_query_vi"`.
 
@@ -1481,6 +1578,8 @@ Trả về đúng JSON với 1 khóa duy nhất:
                 if nt and not nt.endswith((".", "!", "?")):
                     nt += "."
                 s["narration"] = nt
+                cap_txt = str(s.get("caption", "")).strip()
+                covered_points.append(f"- Cảnh {len(covered_points) + 1} ({cap_txt}): {nt[:110]}")
                 w_idx = s.get("web_image_index")
                 if isinstance(w_idx, int) and 0 <= w_idx < len(web_items):
                     if w_idx in used_web_global:
@@ -1488,6 +1587,10 @@ Trả về đúng JSON với 1 khóa duy nhất:
                     else:
                         used_web_global.add(w_idx)
             all_chunks_scenes.append(chunk_scenes)
+
+        if not ckpt.get("script_v5"):
+            ckpt["script_v5"] = True
+            update_status_json(article["url"], "yt_checkpoint", ckpt)
 
         scenes_ch1 = (all_chunks_scenes[0] if len(all_chunks_scenes) > 0 else []) + (all_chunks_scenes[1] if len(all_chunks_scenes) > 1 else [])
         scenes_ch2 = (all_chunks_scenes[2] if len(all_chunks_scenes) > 2 else []) + (all_chunks_scenes[3] if len(all_chunks_scenes) > 3 else [])
@@ -2102,8 +2205,8 @@ def verify_photo_candidates_with_gemini_vision(
                 "- Có gắn logo hình mờ (watermark) của báo chí, trang web, fanpage hoặc cửa hàng.\n"
                 "- Có chữ quảng cáo, số điện thoại (09..., 08...), mã sản phẩm, bảng giá, khung chữ banner.\n"
                 "- Ảnh sản phẩm buôn bán rời rạc, bản đồ/văn bản, núi/chùa Trung Quốc hoặc ảnh AI.\n\n"
-                "Hãy chọn ra 1 bức ảnh ĐÚNG ĐỊA ĐIỂM 100%, SẠCH NHẤT VÀ KHỚP CÂU VOICE NHẤT, đồng thời chấm điểm độ khớp thực tế với câu Voice từ 1 đến 10 ('relevance_score').\n"
-                "Nếu tất cả ứng viên đều sai địa điểm, dính watermark hoặc không khớp câu Voice (< 7 điểm), trả về best_index = -1.\n"
+                "Hãy chọn ra 1 bức ảnh ĐÚNG ĐỊA ĐIỂM, SẠCH ĐẸP VÀ PHÙ HỢP VỚI CÂU VOICE NHẤT, đồng thời chấm điểm độ khớp thực tế với câu Voice từ 1 đến 10 ('relevance_score').\n"
+                "Lưu ý: Với những câu voice kể về lịch sử, sự tích, kinh nghiệm hay cảm xúc chung tại điểm đến, ảnh chụp khung cảnh thật/kiến trúc thật/không gian đẹp của đúng địa điểm đó vẫn đạt 6-8 điểm. Chỉ trả về best_index = -1 nếu tất cả ứng viên đều sai địa điểm, dính watermark/chữ quảng cáo, ảnh shop bán hàng hoặc không liên quan (< 5 điểm).\n"
                 "Trả về đúng JSON: {\"best_index\": số_nguyên_hoặc_-1, \"relevance_score\": số_nguyên_1_đến_10}"
             )
         }
@@ -2131,16 +2234,16 @@ def verify_photo_candidates_with_gemini_vision(
                 parsed = json.loads(txt)
                 if isinstance(parsed, dict):
                     b_idx = parsed.get("best_index", -1)
-                    rel_sc = int(parsed.get("relevance_score", 7) or 7)
+                    rel_sc = int(parsed.get("relevance_score", 6) or 6)
                     if isinstance(b_idx, int) and 0 <= b_idx < len(candidates):
-                        if rel_sc >= 7:
+                        if rel_sc >= 5:
                             return b_idx, rel_sc
                         return -1, rel_sc
                     return -1, 0
-                return 0, 7
+                return 0, 6
         except Exception:
             continue
-    return 0, 7
+    return 0, 6
 
 
 def extract_core_location_slug(short_loc: str) -> tuple[str, list[str]]:
@@ -2168,8 +2271,9 @@ def is_candidate_metadata_location_valid(
     is_main_loc: bool,
     query_ascii: str,
     is_gmaps: bool,
+    from_exact_loc_query: bool = False,
 ) -> tuple[bool, int]:
-    """3-Layer Location Lock check: verify image URL + webpage title/URL metadata match the exact destination and never a conflicting temple/pagoda."""
+    """Smart Location Lock check: prioritize exact-destination metadata & Google Maps, block conflicting temples, and let clean exact-query candidates reach Gemini Vision."""
     combined = to_unaccented_ascii(f"{img_url} {meta_text}").lower()
     combined_spaced = re.sub(r"[^a-z0-9]+", " ", combined)
 
@@ -2177,18 +2281,28 @@ def is_candidate_metadata_location_valid(
         has_core = (core_phrase in combined_spaced) or (core_phrase.replace(" ", "") in combined.replace("-", "").replace("_", ""))
         if has_core:
             return True, 100
-        # If it is a direct Google Maps Place visitor photo from a quoted search for this exact destination, allow it with high score
         if is_gmaps:
-            return True, 85
-        # Otherwise, if a web image does NOT even contain the core proper name of the destination in its title, alt, page URL, or image URL -> REJECT so we never grab a photo of a different temple!
+            return True, 90
+        # Reject if metadata explicitly names a DIFFERENT famous temple/pagoda/landmark
+        known_other_landmarks = (
+            "chua huong", "chua bai dinh", "chua ba vang", "chua tam chuc", "chua yen tu",
+            "den hung", "den tran", "phu tay ho", "den ngoc son", "den ba chua kho",
+            "den cua ong", "chua cai bau", "chua mot cot", "van mieu", "chua thien mu",
+        )
+        for other_lm in known_other_landmarks:
+            if other_lm not in core_phrase and other_lm in combined_spaced:
+                return False, 0
+        # Allow clean results from exact-location Google/Bing queries so Gemini Vision has diverse candidates to verify!
+        if from_exact_loc_query:
+            return True, 65
         return False, 0
 
-    # For non-main-location scenes (e.g., offering trays 'mam le', highways 'cao toc', or explicitly named nearby landmarks like 'chua cai bau' / 'den cua ong'):
-    q_words = [w for w in re.split(r"[^a-z0-9]+", query_ascii) if len(w) >= 3 and w not in ("viet", "nam", "tinh", "khu", "anh", "실")]
+    # For non-main-location scenes (offering trays, highways, nearby landmarks):
+    q_words = [w for w in re.split(r"[^a-z0-9]+", query_ascii) if len(w) >= 3 and w not in ("viet", "nam", "tinh", "khu", "anh")]
     matched_q = sum(1 for w in q_words if w in combined_spaced)
-    if is_gmaps or matched_q >= min(2, len(q_words)):
-        return True, 60 + matched_q * 10
-    return False, 0
+    if is_gmaps or matched_q >= 1:
+        return True, 65 + matched_q * 10
+    return True, 50
 
 
 def search_and_download_scene_real_photo(
@@ -2274,14 +2388,16 @@ def search_and_download_scene_real_photo(
                     ctx_raw = gr.text[max(0, m.start() - 100) : min(len(gr.text), m.end() + 450)]
                     ctx_clean = ctx_raw.encode("utf-8").decode("unicode_escape", errors="ignore") if "\\u" in ctx_raw else ctx_raw
                     ctx_clean = re.sub(r"<[^>]+>", " ", html.unescape(ctx_clean))
-                    ok_loc, loc_sc = is_candidate_metadata_location_valid(u, ctx_clean, core_phrase, loc_tokens, is_main_loc, q_spaced, False)
+                    ok_loc, loc_sc = is_candidate_metadata_location_valid(
+                        u, ctx_clean, core_phrase, loc_tokens, is_main_loc, q_spaced, False, from_exact_loc_query=is_quoted_loc_query
+                    )
                     if ok_loc:
                         seen_cand_urls.add(u)
                         raw_cands.append((loc_sc, u, ctx_clean[:200], False))
         except Exception:
             pass
 
-        # 2. Bing Images with structured JSON metadata (murl, purl, t, desc)
+        # 2. Bing Images with structured JSON metadata (murl, purl, t, desc) + raw murl fallback
         try:
             b_url = f"https://www.bing.com/images/search?q={urllib.parse.quote(q)}&form=HDRSC2&first=1"
             r = requests.get(b_url, headers=b_headers, timeout=8)
@@ -2297,10 +2413,23 @@ def search_and_download_scene_real_photo(
                     if not re.search(r"\.(?:jpg|jpeg|png|webp)(?:\?|$)", u, flags=re.I):
                         continue
                     meta_str = f"{b_obj.get('t', '')} | {b_obj.get('desc', '')} | {b_obj.get('purl', '')}"
-                    ok_loc, loc_sc = is_candidate_metadata_location_valid(u, meta_str, core_phrase, loc_tokens, is_main_loc, q_spaced, False)
+                    ok_loc, loc_sc = is_candidate_metadata_location_valid(
+                        u, meta_str, core_phrase, loc_tokens, is_main_loc, q_spaced, False, from_exact_loc_query=is_quoted_loc_query
+                    )
                     if ok_loc:
                         seen_cand_urls.add(u)
                         raw_cands.append((loc_sc, u, meta_str[:200], False))
+                # Fallback regex for HTML-encoded Bing murl entries
+                for raw_u in re.findall(r'murl&quot;:&quot;(https?://[^&]+?\.(?:jpg|jpeg|png|webp))(?:\?[^&]*)?&quot;', r.text, flags=re.I):
+                    u = html.unescape(raw_u).strip()
+                    if not u or u in used_urls or u in seen_cand_urls or bad_patterns.search(u):
+                        continue
+                    ok_loc, loc_sc = is_candidate_metadata_location_valid(
+                        u, f"Bing Image ({q})", core_phrase, loc_tokens, is_main_loc, q_spaced, False, from_exact_loc_query=is_quoted_loc_query
+                    )
+                    if ok_loc:
+                        seen_cand_urls.add(u)
+                        raw_cands.append((loc_sc, u, f"Bing Image ({q})", False))
         except Exception:
             pass
 
@@ -3089,15 +3218,15 @@ def main():
             yt_full_desc = enforce_varied_bare_link_plain(yt_raw_desc, article_url, yt_short_loc, max_chars=4600)
             yt_tags = safe_str(yt_data.get("tags")) or f"du lịch checkin, {yt_short_loc}, du lịch việt nam"
 
-            # Build dedicated ~5 minute (2 uniform chapters, 40 scenes) HD video with Locked TTS Model + Loudness Match + Real Studio BGM + Whisper Sync
+            # Build dedicated ~5 minute (4 safe uniform chunks, 40 scenes) HD video with Health-Guarded Locked TTS + Loudness Match + Real Studio BGM + Whisper Sync
             file_tag = "preview-5min" if is_preview else "youtube-5min"
             yt_mp3_path = WORK_DIR / f"{slug}-{file_tag}.mp3"
             ckpt = (read_status_json().get(article_url) or {}).get("yt_checkpoint") or {}
             yt_duration = 0.0
-            saved_durs = ckpt.get("scene_durations_v4")
+            saved_durs = ckpt.get("scene_durations_v5")
             all_scenes_list = yt_data.get("scenes") or []
 
-            if ckpt.get("uniform_bgm_v4") and ckpt.get("voice_mp3_url") and ckpt.get("voice_duration_sec") and isinstance(saved_durs, list) and len(saved_durs) == len(all_scenes_list):
+            if ckpt.get("uniform_bgm_v5") and ckpt.get("voice_mp3_url") and ckpt.get("voice_duration_sec") and isinstance(saved_durs, list) and len(saved_durs) == len(all_scenes_list):
                 try:
                     vr = requests.get(ckpt["voice_mp3_url"], timeout=45)
                     if vr.status_code == 200 and len(vr.content) > 50000:
@@ -3136,12 +3265,12 @@ def main():
                         scenes_ch2=yt_data.get("scenes_ch2"),
                         bgm_hint=article["h1"],
                     )
-                print(f"Generated Dedicated 5-Min Uniform Voice MP3 (Locked Model + Whisper Sync + Real Studio BGM): {yt_mp3_path.name} ({yt_duration:.1f}s)")
+                print(f"Generated Dedicated 5-Min Uniform Voice MP3 (4-Chunk Health-Guarded Locked Model + Whisper Sync + Real Studio BGM): {yt_mp3_path.name} ({yt_duration:.1f}s)")
                 voice_rel_url, _ = upload_mp3_to_github_release(yt_mp3_path)
                 ckpt["voice_mp3_url"] = voice_rel_url
                 ckpt["voice_duration_sec"] = round(yt_duration, 1)
-                ckpt["uniform_bgm_v4"] = True
-                ckpt["scene_durations_v4"] = [float(sc.get("exact_duration_sec", 7.5)) for sc in all_scenes_list if isinstance(sc, dict)]
+                ckpt["uniform_bgm_v5"] = True
+                ckpt["scene_durations_v5"] = [float(sc.get("exact_duration_sec", 7.5)) for sc in all_scenes_list if isinstance(sc, dict)]
                 update_status_json(article_url, "yt_checkpoint", ckpt)
 
             yt_mp4_path = WORK_DIR / f"{slug}-{file_tag}.mp4"
