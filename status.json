@@ -2617,6 +2617,13 @@
       "duration_sec": 219.8,
       "ready_for_yt": true,
       "published_at": "07/12/2026 00:42"
+    },
+    "video_cache": {
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/den-thuy-trung-tien-ngoi-den-co-linh-thieng-o-ho-truc-bach-hd-video.mp4",
+      "duration_sec": 105.2,
+      "short_loc": "Đền Thủy Trung Tiên Hà Nội",
+      "bright_v2": true,
+      "cached_at": "11/12/2026 00:16"
     }
   },
   "https://dulichcheckin.com/chua-tra-bao-loc/": {
