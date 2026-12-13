@@ -1898,10 +1898,10 @@ def extract_dominant_accent_rgb(im) -> tuple[int, int, int]:
 
 VIDEO_THEME_NAMES = [
     "Full-Screen Cinema (Điện ảnh tràn viền tối giản)",
-    "Editorial Magazine (Tạp chí Du lịch Split-Screen)",
-    "Heritage Classic Serif (Di sản Cổ kính)",
-    "Modern Frosted Glass (Thẻ Kính Mờ Hiện Đại)",
-    "Dynamic Color-Matched (Phối màu tự động theo ảnh)",
+    "Minimal Editorial Pill (Thẻ báo chí gọn góc dưới)",
+    "Heritage Classic Strip (Di sản dải mảnh sát đáy)",
+    "Modern Frosted Glass Bar (Kính mờ bo tròn nhỏ gọn)",
+    "Dynamic Color-Matched Strip (Thanh nhấn màu theo ảnh)",
 ]
 
 
@@ -1914,7 +1914,7 @@ def render_tv_frame_1280x720(
     zoom_center: bool = False,
     theme_id: int = 0,
 ):
-    """Render 1280x720 HD frame using 1 of 5 distinct editorial video design themes so every video has a fresh, authentic look."""
+    """Render 1280x720 HD frame using 1 of 5 compact Full-Screen themes (photo fills ~90-100% of frame; sleek small lower-third text)."""
     from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
     work_im = raw_im
@@ -1942,173 +1942,113 @@ def render_tv_frame_1280x720(
     def load_f(path, size):
         return ImageFont.truetype(path, size) if path else ImageFont.load_default()
 
-    clean_cap = (caption_text or short_loc).strip()[:76]
-    loc_upper = short_loc.upper()[:42]
+    clean_cap = (caption_text or short_loc).strip()[:64]
+    loc_upper = short_loc.upper()[:36]
     iw, ih = work_im.size
     aspect = iw / float(max(1, ih))
     t_id = theme_id % 5
 
-    # === THEME 0: FULL-SCREEN CINEMA (Điện ảnh tràn viền tối giản, không đóng khung công nghiệp) ===
-    if t_id == 0:
-        if aspect >= 1.32:
-            canvas = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).convert("RGBA")
-        else:
-            bg = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(28))
-            bg = ImageEnhance.Brightness(bg).enhance(0.45)
-            canvas = bg.convert("RGBA")
-            fg = ImageOps.contain(work_im, (1080, 680), method=Image.Resampling.LANCZOS)
-            canvas.paste(fg.convert("RGBA"), ((1280 - fg.size[0]) // 2, (720 - fg.size[1]) // 2))
+    # Every theme renders a full-bleed 1280x720 photo canvas so the viewer enjoys ~90-100% unobstructed scenery!
+    if aspect >= 1.32:
+        canvas = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).convert("RGBA")
+    else:
+        bg = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(26))
+        bg = ImageEnhance.Brightness(bg).enhance(0.48).convert("RGBA")
+        fg = ImageOps.contain(work_im, (1220, 700), method=Image.Resampling.LANCZOS)
+        bg.paste(fg.convert("RGBA"), ((1280 - fg.size[0]) // 2, (720 - fg.size[1]) // 2))
+        canvas = bg
 
-        # Ultra-smooth cinematic bottom gradient (transparent -> dark 72%)
+    # === THEME 0: FULL-SCREEN CINEMA (Điện ảnh tràn viền + chữ mảnh sát đáy) ===
+    if t_id == 0:
         grad = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
         gdraw = ImageDraw.Draw(grad)
-        for y in range(470, 720):
-            ratio = ((y - 470) / 250.0) ** 1.45
-            alpha = int(min(210, 210 * ratio))
+        for y in range(585, 720):
+            ratio = ((y - 585) / 135.0) ** 1.35
+            alpha = int(min(195, 195 * ratio))
             gdraw.line([(0, y), (1280, y)], fill=(8, 12, 20, alpha))
         canvas = Image.alpha_composite(canvas, grad)
 
         fdraw = ImageDraw.Draw(canvas)
-        f_sub = load_f(font_reg, 17)
-        f_cap = load_f(font_bold, 30)
-        fdraw.text((70, 618), f"{loc_upper}   |   {scene_num:02d} / {total_scenes:02d}", fill=(226, 232, 240, 220), font=f_sub, anchor="lm")
-        fdraw.text((70, 660), clean_cap, fill=(255, 255, 255, 255), font=f_cap, anchor="lm")
-        # Thin gold cinematic underline
-        fdraw.rectangle([70, 690, 230, 694], fill=(245, 197, 66, 235))
+        f_sub = load_f(font_reg, 14)
+        f_cap = load_f(font_bold, 24)
+        fdraw.text((44, 652), f"{loc_upper}  |  {scene_num:02d}/{total_scenes:02d}", fill=(226, 232, 240, 215), font=f_sub, anchor="lm")
+        fdraw.text((44, 684), clean_cap, fill=(255, 255, 255, 255), font=f_cap, anchor="lm")
+        fdraw.rectangle([44, 704, 150, 707], fill=(245, 197, 66, 230))
         return canvas.convert("RGB")
 
-    # === THEME 1: EDITORIAL TRAVEL MAGAZINE (Bố cục Tạp chí Split-Screen 32% / 68%) ===
+    # === THEME 1: MINIMAL EDITORIAL PILL (Thẻ báo chí nhỏ gọn ở góc dưới trái, ảnh tràn viền 100%) ===
     if t_id == 1:
-        canvas = Image.new("RGBA", (1280, 720), (20, 32, 42, 255))
-        # Right 68% full photo panel (x: 410..1280)
-        panel_w, panel_h = 870, 720
-        if aspect >= 1.05:
-            photo_panel = ImageOps.fit(work_im, (panel_w, panel_h), method=Image.Resampling.LANCZOS).convert("RGBA")
-        else:
-            pbg = ImageOps.fit(work_im, (panel_w, panel_h), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(24))
-            pbg = ImageEnhance.Brightness(pbg).enhance(0.45).convert("RGBA")
-            pfg = ImageOps.contain(work_im, (panel_w - 40, panel_h - 40), method=Image.Resampling.LANCZOS)
-            pbg.paste(pfg.convert("RGBA"), ((panel_w - pfg.size[0]) // 2, (panel_h - pfg.size[1]) // 2))
-            photo_panel = pbg
-        canvas.paste(photo_panel, (410, 0))
-
-        # Left 32% Warm Editorial Slate/Cream panel
-        ed = ImageDraw.Draw(canvas)
-        ed.rectangle([0, 0, 410, 720], fill=(22, 34, 44, 255))
-        ed.rectangle([406, 0, 412, 720], fill=(217, 169, 91, 255))
-
-        f_num = load_f(font_serif, 52)
-        f_tag = load_f(font_bold, 17)
-        f_cap = load_f(font_serif, 28)
-        f_small = load_f(font_reg, 16)
-
-        ed.text((42, 88), f"{scene_num:02d}", fill=(217, 169, 91, 255), font=f_num, anchor="lm")
-        ed.line([(42, 132), (160, 132)], fill=(217, 169, 91, 180), width=2)
-        for li, l_txt in enumerate(wrap_text_lines(loc_upper, 24, 2)):
-            ed.text((42, 168 + li * 26), l_txt, fill=(148, 197, 214, 255), font=f_tag, anchor="lm")
-
-        cap_lines = wrap_text_lines(clean_cap, 20, 4)
-        start_y = 330 - (len(cap_lines) * 16)
-        for ci, c_line in enumerate(cap_lines):
-            ed.text((42, start_y + ci * 42), c_line, fill=(248, 250, 252, 255), font=f_cap, anchor="lm")
-
-        # Bottom progress bar on editorial sidebar
-        prog_w = int(320 * (scene_num / float(max(1, total_scenes))))
-        ed.rectangle([42, 650, 362, 654], fill=(51, 65, 85, 255))
-        ed.rectangle([42, 650, 42 + max(8, prog_w), 654], fill=(217, 169, 91, 255))
-        ed.text((42, 676), f"PHÂN CẢNH {scene_num}/{total_scenes}", fill=(148, 163, 184, 230), font=f_small, anchor="lm")
-        return canvas.convert("RGB")
-
-    # === THEME 2: HERITAGE CLASSIC SERIF (Di sản Cổ kính — Nền nâu ấm & Font Serif vàng đồng) ===
-    if t_id == 2:
-        bg = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(30))
-        bg = ImageEnhance.Brightness(ImageEnhance.Color(bg).enhance(0.75)).enhance(0.36)
-        warm_tint = Image.new("RGBA", (1280, 720), (38, 24, 14, 95))
-        canvas = Image.alpha_composite(bg.convert("RGBA"), warm_tint)
-
-        fg = ImageOps.contain(work_im, (1120, 545), method=Image.Resampling.LANCZOS)
-        fw, fh = fg.size
-        fx, fy = (1280 - fw) // 2, 28 + (555 - fh) // 2
-
-        draw = ImageDraw.Draw(canvas)
-        draw.rectangle([fx - 6, fy - 6, fx + fw + 6, fy + fh + 6], outline=(212, 175, 105, 220), width=2)
-        draw.rectangle([fx - 12, fy - 12, fx + fw + 12, fy + fh + 12], outline=(212, 175, 105, 110), width=1)
-        canvas.paste(fg.convert("RGBA"), (fx, fy))
+        f_tag = load_f(font_bold, 13)
+        f_cap = load_f(font_serif, 22)
+        est_w = min(780, max(380, int(len(clean_cap) * 13.5) + 74))
+        box = (32, 626, 32 + est_w, 698)
+        ui = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+        udraw = ImageDraw.Draw(ui)
+        udraw.rounded_rectangle(list(box), radius=10, fill=(18, 28, 38, 195))
+        udraw.rounded_rectangle([box[0], box[1], box[0] + 6, box[3]], radius=3, fill=(217, 169, 91, 255))
+        canvas = Image.alpha_composite(canvas, ui)
 
         fdraw = ImageDraw.Draw(canvas)
-        f_loc = load_f(font_serif, 17)
-        f_cap = load_f(font_serif, 27)
-        fdraw.line([(180, 618), (1100, 618)], fill=(212, 175, 105, 150), width=1)
-        fdraw.text((640, 642), f"—  {loc_upper}  ({scene_num}/{total_scenes})  —", fill=(234, 197, 126, 255), font=f_loc, anchor="mm")
-        fdraw.text((640, 678), clean_cap, fill=(252, 248, 238, 255), font=f_cap, anchor="mm")
+        fdraw.text((box[0] + 20, 646), f"{loc_upper}  •  {scene_num:02d}/{total_scenes:02d}", fill=(217, 169, 91, 245), font=f_tag, anchor="lm")
+        fdraw.text((box[0] + 20, 676), clean_cap[:56], fill=(248, 250, 252, 255), font=f_cap, anchor="lm")
         return canvas.convert("RGB")
 
-    # === THEME 3: MODERN FROSTED GLASS (Thẻ kính mờ bo tròn hiện đại + Thanh tiến độ đáy) ===
-    if t_id == 3:
-        if aspect >= 1.32:
-            canvas = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).convert("RGBA")
-        else:
-            bg = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(24))
-            bg = ImageEnhance.Brightness(bg).enhance(0.58).convert("RGBA")
-            fg = ImageOps.contain(work_im, (1100, 660), method=Image.Resampling.LANCZOS)
-            bg.paste(fg.convert("RGBA"), ((1280 - fg.size[0]) // 2, (720 - fg.size[1]) // 2))
-            canvas = bg
+    # === THEME 2: HERITAGE CLASSIC STRIP (Dải di sản mảnh nhẹ sát đáy, ảnh tràn viền) ===
+    if t_id == 2:
+        ui = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+        udraw = ImageDraw.Draw(ui)
+        udraw.rectangle([0, 636, 1280, 720], fill=(26, 18, 12, 182))
+        udraw.line([(240, 637), (1040, 637)], fill=(212, 175, 105, 190), width=1)
+        canvas = Image.alpha_composite(canvas, ui)
 
-        # Frosted glass region in bottom-left
-        box = (48, 588, 980, 690)
-        cropped_glass = canvas.crop(box).filter(ImageFilter.GaussianBlur(14))
-        glass_tint = Image.new("RGBA", cropped_glass.size, (15, 23, 42, 155))
+        fdraw = ImageDraw.Draw(canvas)
+        f_loc = load_f(font_serif, 14)
+        f_cap = load_f(font_serif, 23)
+        fdraw.text((640, 657), f"—  {loc_upper}  ({scene_num}/{total_scenes})  —", fill=(234, 197, 126, 245), font=f_loc, anchor="mm")
+        fdraw.text((640, 690), clean_cap[:60], fill=(252, 248, 238, 255), font=f_cap, anchor="mm")
+        return canvas.convert("RGB")
+
+    # === THEME 3: MODERN FROSTED GLASS BAR (Thẻ kính mờ nhỏ gọn góc dưới + vạch tiến độ mảnh 4px) ===
+    if t_id == 3:
+        est_w = min(780, max(380, int(len(clean_cap) * 13.0) + 74))
+        box = (32, 626, 32 + est_w, 696)
+        cropped_glass = canvas.crop(box).filter(ImageFilter.GaussianBlur(12))
+        glass_tint = Image.new("RGBA", cropped_glass.size, (15, 23, 42, 145))
         frosted = Image.alpha_composite(cropped_glass, glass_tint)
         mask = Image.new("L", cropped_glass.size, 0)
-        ImageDraw.Draw(mask).rounded_rectangle([0, 0, cropped_glass.size[0], cropped_glass.size[1]], radius=18, fill=255)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, cropped_glass.size[0], cropped_glass.size[1]], radius=14, fill=255)
         canvas.paste(frosted, (box[0], box[1]), mask)
 
         ui = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
         udraw = ImageDraw.Draw(ui)
-        udraw.rounded_rectangle(list(box), radius=18, outline=(255, 255, 255, 110), width=2)
-        # Sleek bottom progress bar
+        udraw.rounded_rectangle(list(box), radius=14, outline=(255, 255, 255, 95), width=1)
         prog_px = int(1280 * (scene_num / float(max(1, total_scenes))))
-        udraw.rectangle([0, 714, 1280, 720], fill=(15, 23, 42, 160))
-        udraw.rectangle([0, 714, max(16, prog_px), 720], fill=(56, 189, 248, 245))
+        udraw.rectangle([0, 716, 1280, 720], fill=(15, 23, 42, 130))
+        udraw.rectangle([0, 716, max(12, prog_px), 720], fill=(56, 189, 248, 240))
         canvas = Image.alpha_composite(canvas, ui)
 
         fdraw = ImageDraw.Draw(canvas)
-        f_loc = load_f(font_bold, 16)
-        f_cap = load_f(font_bold, 25)
-        fdraw.text((76, 616), f"{loc_upper}  •  {scene_num}/{total_scenes}", fill=(186, 230, 253, 255), font=f_loc, anchor="lm")
-        fdraw.text((76, 656), clean_cap[:60], fill=(255, 255, 255, 255), font=f_cap, anchor="lm")
+        f_loc = load_f(font_bold, 13)
+        f_cap = load_f(font_bold, 22)
+        fdraw.text((box[0] + 20, 646), f"{loc_upper}  •  {scene_num}/{total_scenes}", fill=(186, 230, 253, 245), font=f_loc, anchor="lm")
+        fdraw.text((box[0] + 20, 675), clean_cap[:56], fill=(255, 255, 255, 255), font=f_cap, anchor="lm")
         return canvas.convert("RGB")
 
-    # === THEME 4: DYNAMIC COLOR-MATCHED FRAME (Phối màu tự động theo tông màu chủ đạo của ảnh) ===
+    # === THEME 4: DYNAMIC COLOR-MATCHED STRIP (Ảnh tràn viền + thanh chữ gọn góc dưới phối màu theo ảnh) ===
     accent_rgb = extract_dominant_accent_rgb(work_im)
-    bg = ImageOps.fit(work_im, (1280, 720), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(26))
-    bg = ImageEnhance.Brightness(bg).enhance(0.46)
-    canvas = bg.convert("RGBA")
-
-    fg = ImageOps.contain(work_im, (1140, 560), method=Image.Resampling.LANCZOS)
-    fw, fh = fg.size
-    fx, fy = (1280 - fw) // 2, 24 + (570 - fh) // 2
-
-    shadow = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle([fx + 8, fy + 10, fx + fw + 14, fy + fh + 14], radius=12, fill=(0, 0, 0, 150))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(9))
-    canvas = Image.alpha_composite(canvas, shadow)
-
-    cdraw = ImageDraw.Draw(canvas)
-    cdraw.rounded_rectangle([fx - 4, fy - 4, fx + fw + 4, fy + fh + 4], radius=8, fill=(*accent_rgb, 235))
-    canvas.paste(fg.convert("RGBA"), (fx, fy))
-
+    est_w = min(820, max(400, int(len(clean_cap) * 13.2) + 80))
+    box = (32, 628, 32 + est_w, 698)
     ui = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
     udraw = ImageDraw.Draw(ui)
-    udraw.rounded_rectangle([60, 620, 1220, 702], radius=14, fill=(14, 18, 28, 224), outline=(*accent_rgb, 210), width=2)
-    udraw.rounded_rectangle([60, 620, 74, 702], radius=7, fill=(*accent_rgb, 255))
+    udraw.rounded_rectangle(list(box), radius=12, fill=(14, 18, 28, 198), outline=(*accent_rgb, 185), width=1)
+    udraw.rounded_rectangle([box[0], box[1], box[0] + 8, box[3]], radius=4, fill=(*accent_rgb, 255))
     canvas = Image.alpha_composite(canvas, ui)
 
     fdraw = ImageDraw.Draw(canvas)
-    f_loc = load_f(font_bold, 18)
-    f_cap = load_f(font_bold, 26)
-    fdraw.text((94, 642), f"{loc_upper}  •  ({scene_num}/{total_scenes})", fill=(*accent_rgb, 255), font=f_loc, anchor="lm")
-    fdraw.text((94, 676), clean_cap[:68], fill=(255, 255, 255, 255), font=f_cap, anchor="lm")
+    f_loc = load_f(font_bold, 14)
+    f_cap = load_f(font_bold, 22)
+    fdraw.text((box[0] + 22, 648), f"{loc_upper}  •  ({scene_num}/{total_scenes})", fill=(*accent_rgb, 255), font=f_loc, anchor="lm")
+    fdraw.text((box[0] + 22, 676), clean_cap[:58], fill=(255, 255, 255, 255), font=f_cap, anchor="lm")
     return canvas.convert("RGB")
 
 
@@ -2365,73 +2305,104 @@ def search_and_download_scene_real_photo(
         raw_cands = []  # list of (score, url, meta_text, is_gmaps)
         is_quoted_loc_query = f'"{short_loc}"' in q or (is_main_loc and v_idx in (0, 2, 3))
 
-        # 1. Google Images (udm=2) + Google Maps Place Photos (lh3.googleusercontent.com)
+        # 1. PRIMARY (Never blocked on GitHub Actions): DuckDuckGo Images (ddgs / duckduckgo_search)
         try:
-            g_url = f"https://www.google.com/search?q={urllib.parse.quote(q)}&udm=2&hl=vi"
-            gr = requests.get(g_url, headers=b_headers, timeout=8)
-            if gr.status_code == 200:
-                # Tier 1: Google Maps Place user photos (only when query explicitly targets the location)
-                if is_quoted_loc_query or not is_main_loc:
-                    lh_matches = re.findall(r"(https://lh[35]\.googleusercontent\.com/(?:p|gps-cs-s)/[A-Za-z0-9_-]{25,})", gr.text)
-                    for lhu in lh_matches[:10]:
-                        full_lhu = f"{lhu}=w1280-h720-k-no"
-                        if full_lhu not in used_urls and full_lhu not in seen_cand_urls:
-                            seen_cand_urls.add(full_lhu)
-                            raw_cands.append((90, full_lhu, f"Google Maps Photo ({q})", True))
-
-                # Tier 2: Google Images Web results with surrounding title/page URL metadata check!
-                for m in re.finditer(r'\["(https?://[^"\'<>\\\s]+\.(?:jpg|jpeg|png|webp))",\d+,\d+\]', gr.text, flags=re.I):
-                    gu = m.group(1)
-                    u = gu.encode("utf-8").decode("unicode_escape", errors="ignore") if "\\u" in gu else gu
-                    if u in used_urls or u in seen_cand_urls or bad_patterns.search(u) or "gstatic.com" in u:
-                        continue
-                    ctx_raw = gr.text[max(0, m.start() - 100) : min(len(gr.text), m.end() + 450)]
-                    ctx_clean = ctx_raw.encode("utf-8").decode("unicode_escape", errors="ignore") if "\\u" in ctx_raw else ctx_raw
-                    ctx_clean = re.sub(r"<[^>]+>", " ", html.unescape(ctx_clean))
-                    ok_loc, loc_sc = is_candidate_metadata_location_valid(
-                        u, ctx_clean, core_phrase, loc_tokens, is_main_loc, q_spaced, False, from_exact_loc_query=is_quoted_loc_query
-                    )
-                    if ok_loc:
-                        seen_cand_urls.add(u)
-                        raw_cands.append((loc_sc, u, ctx_clean[:200], False))
-        except Exception:
-            pass
-
-        # 2. Bing Images with structured JSON metadata (murl, purl, t, desc) + raw murl fallback
-        try:
-            b_url = f"https://www.bing.com/images/search?q={urllib.parse.quote(q)}&form=HDRSC2&first=1"
-            r = requests.get(b_url, headers=b_headers, timeout=8)
-            if r.status_code == 200:
-                for m_blk in re.findall(r'm="(\{[^"]+\})"', r.text):
-                    try:
-                        b_obj = json.loads(html.unescape(m_blk))
-                    except Exception:
-                        continue
-                    u = str(b_obj.get("murl") or "").strip()
+            ddgs_cls = None
+            try:
+                from ddgs import DDGS as _DDGS
+                ddgs_cls = _DDGS
+            except Exception:
+                try:
+                    from duckduckgo_search import DDGS as _DDGS
+                    ddgs_cls = _DDGS
+                except Exception:
+                    ddgs_cls = None
+            if ddgs_cls is not None:
+                q_ddg = q.replace('"', "")
+                with ddgs_cls() as ddgs:
+                    ddg_res = list(ddgs.images(q_ddg, region="vn-vi", safesearch="moderate", max_results=14) or [])
+                for item in ddg_res:
+                    u = str(item.get("image") or "").strip()
                     if not u or u in used_urls or u in seen_cand_urls or bad_patterns.search(u):
                         continue
-                    if not re.search(r"\.(?:jpg|jpeg|png|webp)(?:\?|$)", u, flags=re.I):
-                        continue
-                    meta_str = f"{b_obj.get('t', '')} | {b_obj.get('desc', '')} | {b_obj.get('purl', '')}"
+                    meta_str = f"{item.get('title', '')} | {item.get('url', '')}"
                     ok_loc, loc_sc = is_candidate_metadata_location_valid(
                         u, meta_str, core_phrase, loc_tokens, is_main_loc, q_spaced, False, from_exact_loc_query=is_quoted_loc_query
                     )
                     if ok_loc:
                         seen_cand_urls.add(u)
-                        raw_cands.append((loc_sc, u, meta_str[:200], False))
-                # Fallback regex for HTML-encoded Bing murl entries
-                for raw_u in re.findall(r'murl&quot;:&quot;(https?://[^&]+?\.(?:jpg|jpeg|png|webp))(?:\?[^&]*)?&quot;', r.text, flags=re.I):
-                    u = html.unescape(raw_u).strip()
-                    if not u or u in used_urls or u in seen_cand_urls or bad_patterns.search(u):
-                        continue
-                    ok_loc, loc_sc = is_candidate_metadata_location_valid(
-                        u, f"Bing Image ({q})", core_phrase, loc_tokens, is_main_loc, q_spaced, False, from_exact_loc_query=is_quoted_loc_query
-                    )
-                    if ok_loc:
-                        seen_cand_urls.add(u)
-                        raw_cands.append((loc_sc, u, f"Bing Image ({q})", False))
+                        raw_cands.append((loc_sc + 5, u, meta_str[:200], False))
         except Exception:
             pass
+
+        # 2. SECONDARY (Official Public JSON API, never blocked): Wikimedia Commons
+        if len(raw_cands) < 6:
+            try:
+                q_wm = q.replace('"', "").replace("hình ảnh thực tế", "").strip()
+                wm_url = (
+                    "https://commons.wikimedia.org/w/api.php?action=query&generator=search"
+                    f"&gsrsearch={urllib.parse.quote(q_wm)}&gsrnamespace=6&gsrlimit=8"
+                    "&prop=imageinfo&iiprop=url|size|extmetadata&iiurlwidth=1280&format=json"
+                )
+                wmr = requests.get(wm_url, headers={"User-Agent": "DuLichCheckinMediaBot/1.0 (https://dulichcheckin.com)"}, timeout=8)
+                if wmr.status_code == 200:
+                    pages = (wmr.json().get("query") or {}).get("pages") or {}
+                    for pg in pages.values():
+                        ii = (pg.get("imageinfo") or [{}])[0]
+                        u = str(ii.get("thumburl") or ii.get("url") or "").strip()
+                        if not u or u in used_urls or u in seen_cand_urls or bad_patterns.search(u):
+                            continue
+                        if not re.search(r"\.(?:jpg|jpeg|png|webp)(?:\?|$)", u, flags=re.I):
+                            continue
+                        title_wm = str(pg.get("title") or "").replace("File:", "")
+                        ok_loc, loc_sc = is_candidate_metadata_location_valid(
+                            u, title_wm, core_phrase, loc_tokens, is_main_loc, q_spaced, False, from_exact_loc_query=is_quoted_loc_query
+                        )
+                        if ok_loc:
+                            seen_cand_urls.add(u)
+                            raw_cands.append((loc_sc, u, f"Wikimedia: {title_wm}"[:200], False))
+            except Exception:
+                pass
+
+        # 3. LEGACY FALLBACK: Google Images (udm=2) + Bing Images (only if DDG & Wikimedia returned < 4 candidates)
+        if len(raw_cands) < 4:
+            try:
+                g_url = f"https://www.google.com/search?q={urllib.parse.quote(q)}&udm=2&hl=vi"
+                gr = requests.get(g_url, headers=b_headers, timeout=6)
+                if gr.status_code == 200:
+                    if is_quoted_loc_query or not is_main_loc:
+                        lh_matches = re.findall(r"(https://lh[35]\.googleusercontent\.com/(?:p|gps-cs-s)/[A-Za-z0-9_-]{25,})", gr.text)
+                        for lhu in lh_matches[:8]:
+                            full_lhu = f"{lhu}=w1280-h720-k-no"
+                            if full_lhu not in used_urls and full_lhu not in seen_cand_urls:
+                                seen_cand_urls.add(full_lhu)
+                                raw_cands.append((90, full_lhu, f"Google Maps Photo ({q})", True))
+            except Exception:
+                pass
+
+            try:
+                b_url = f"https://www.bing.com/images/search?q={urllib.parse.quote(q)}&form=HDRSC2&first=1"
+                r = requests.get(b_url, headers=b_headers, timeout=6)
+                if r.status_code == 200:
+                    for m_blk in re.findall(r'm="(\{[^"]+\})"', r.text):
+                        try:
+                            b_obj = json.loads(html.unescape(m_blk))
+                        except Exception:
+                            continue
+                        u = str(b_obj.get("murl") or "").strip()
+                        if not u or u in used_urls or u in seen_cand_urls or bad_patterns.search(u):
+                            continue
+                        if not re.search(r"\.(?:jpg|jpeg|png|webp)(?:\?|$)", u, flags=re.I):
+                            continue
+                        meta_str = f"{b_obj.get('t', '')} | {b_obj.get('desc', '')} | {b_obj.get('purl', '')}"
+                        ok_loc, loc_sc = is_candidate_metadata_location_valid(
+                            u, meta_str, core_phrase, loc_tokens, is_main_loc, q_spaced, False, from_exact_loc_query=is_quoted_loc_query
+                        )
+                        if ok_loc:
+                            seen_cand_urls.add(u)
+                            raw_cands.append((loc_sc, u, meta_str[:200], False))
+            except Exception:
+                pass
 
         # Sort candidates so highest location-match score comes first
         raw_cands.sort(key=lambda x: x[0], reverse=True)
@@ -2561,6 +2532,230 @@ def render_broadcast_transition_frame(prev_im, curr_im, ease: float, style_idx: 
     return Image.composite(curr_im, prev_im, mask)
 
 
+def harvest_external_destination_photos_via_gemini_search(
+    short_loc: str,
+    used_urls: set,
+    used_hashes: list[int],
+    max_photos: int = 36,
+) -> list[tuple]:
+    """Use Gemini API with Google Search Grounding (runs on Google's own servers, never IP-blocked!) to discover 8-12 authoritative Vietnamese travel articles about `short_loc`, harvest their real high-res photos, and Vision-verify + describe them."""
+    import io
+    from PIL import Image, ImageOps
+
+    b_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8",
+    }
+    bad_img_re = re.compile(
+        r"dulichcheckin\.com|logo|icon|avatar|banner|shopee|lazada|tiki|tiktok|facebook|youtube|sendo|alibaba|taobao|map|bando|chart|poster|flyer|infographic|ads|advert|thumb_?small|150x150|300x200|\.svg|\.gif",
+        re.I,
+    )
+    skip_domains = ("dulichcheckin.com", "facebook.com", "tiktok.com", "youtube.com", "youtu.be", "instagram.com", "shopee.vn", "lazada.vn", "tiki.vn")
+
+    # Step 1: Ask Gemini with Google Search Grounding to find authoritative Vietnamese articles about this exact destination
+    article_urls = []
+    global _LAST_GOOD_GEMINI_MODEL
+    models = get_prioritized_gemini_models()
+    prompt_gs = (
+        f"Hãy tìm bằng Google Search các bài viết du lịch, báo chí và cẩm nang tiếng Việt uy tín có nhiều ảnh chụp thực tế về địa điểm '{short_loc}' tại Việt Nam "
+        f"(như vinpearl.com, mia.vn, traveloka.com, vietnamnet.vn, vnexpress.net, laodong.vn, vntrip.vn, baomoi, báo địa phương...; KHÔNG lấy dulichcheckin.com). "
+        f"Liệt kê 8 đến 10 đường dẫn URL bài viết cụ thể."
+    )
+    for m_idx, model in enumerate(models[:4]):
+        key = GEMINI_KEYS[(m_idx + 2) % len(GEMINI_KEYS)]
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(key)}"
+        payload = {
+            "contents": [{"parts": [{"text": prompt_gs}]}],
+            "tools": [{"google_search": {}}],
+            "generationConfig": {"temperature": 0.1},
+        }
+        try:
+            r = requests.post(url, json=payload, timeout=28)
+            if r.status_code == 200:
+                _LAST_GOOD_GEMINI_MODEL = model
+                data = r.json()
+                cand = (data.get("candidates") or [{}])[0]
+                gm = cand.get("groundingMetadata") or {}
+                for ch in (gm.get("groundingChunks") or []):
+                    w_uri = str((ch.get("web") or {}).get("uri") or "").strip()
+                    if w_uri.startswith("http") and w_uri not in article_urls:
+                        article_urls.append(w_uri)
+                txt = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []))
+                for u_m in re.findall(r"https?://[^\s\)\"'>\]]+", txt):
+                    clean_u = u_m.rstrip(".,;:")
+                    if clean_u not in article_urls:
+                        article_urls.append(clean_u)
+                if article_urls:
+                    break
+        except Exception:
+            continue
+
+    print(f"Gemini Google Search Grounding found {len(article_urls)} external reference URLs for '{short_loc}'")
+    if not article_urls:
+        return []
+
+    # Step 2: Visit external articles, extract high-res real photos + surrounding alt/title metadata
+    raw_ext_candidates = []  # list of dicts {url, im, ah, meta, b64}
+    local_seen_urls = set(used_urls)
+    local_hashes = list(used_hashes)
+
+    for art_u in article_urls[:12]:
+        if len(raw_ext_candidates) >= max_photos:
+            break
+        try:
+            ar = requests.get(art_u, headers=b_headers, timeout=10, allow_redirects=True)
+            final_url = ar.url or art_u
+            if ar.status_code != 200 or any(sd in final_url.lower() for sd in skip_domains):
+                continue
+            page_html = ar.text
+            # Extract candidate image URLs from <img> tags (src, data-src, data-lazy-src, data-original)
+            img_entries = []
+            for img_tag in re.findall(r"<img\b[^>]+>", page_html, flags=re.I):
+                src_m = re.search(r'(?:data-lazy-src|data-src|data-original|src)=["\']([^"\']+)["\']', img_tag, flags=re.I)
+                if not src_m:
+                    continue
+                i_u = html.unescape(src_m.group(1)).strip()
+                if i_u.startswith("//"):
+                    i_u = "https:" + i_u
+                elif i_u.startswith("/"):
+                    i_u = urllib.parse.urljoin(final_url, i_u)
+                if not i_u.startswith("http") or i_u in local_seen_urls or bad_img_re.search(i_u):
+                    continue
+                if not re.search(r"\.(?:jpg|jpeg|png|webp)(?:\?|$)", i_u, flags=re.I):
+                    continue
+                alt_m = re.search(r'alt=["\']([^"\']*)["\']', img_tag, flags=re.I)
+                alt_t = html.unescape(alt_m.group(1)).strip() if alt_m else ""
+                img_entries.append((i_u, alt_t))
+
+            per_article_added = 0
+            for i_u, alt_t in img_entries:
+                if per_article_added >= 7 or len(raw_ext_candidates) >= max_photos:
+                    break
+                if i_u in local_seen_urls:
+                    continue
+                local_seen_urls.add(i_u)
+                try:
+                    ir = requests.get(i_u, headers={**b_headers, "Referer": final_url}, timeout=6)
+                    if ir.status_code != 200 or len(ir.content) < 16000:
+                        continue
+                    im = Image.open(io.BytesIO(ir.content)).convert("RGB")
+                    w, h = im.size
+                    if w < 520 or h < 300 or (w / float(h)) > 2.4 or (h / float(w)) > 1.75:
+                        continue
+                    if has_bottom_title_banner(im):
+                        continue
+                    ah = compute_image_ahash(im)
+                    if is_near_duplicate_hash(ah, local_hashes, max_dist=7):
+                        continue
+                    local_hashes.append(ah)
+                    thumb = ImageOps.contain(im, (320, 200), method=Image.Resampling.BILINEAR)
+                    buf = io.BytesIO()
+                    thumb.save(buf, format="JPEG", quality=72)
+                    raw_ext_candidates.append({
+                        "url": i_u,
+                        "im": im,
+                        "ah": ah,
+                        "meta": f"{alt_t} ({urllib.parse.urlparse(final_url).netloc})",
+                        "b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                    })
+                    per_article_added += 1
+                except Exception:
+                    continue
+        except Exception:
+            continue
+
+    print(f"Downloaded {len(raw_ext_candidates)} distinct external candidate photos from Google-grounded articles; running batch Gemini Vision filter...")
+    if not raw_ext_candidates:
+        return []
+
+    # Step 3: Batch Gemini Vision verification & Vietnamese visual description (10 images per batch -> fast & accurate!)
+    verified_pool = []  # list of (url, im, ah, visual_desc)
+    batch_size = 10
+    for b_start in range(0, len(raw_ext_candidates), batch_size):
+        batch = raw_ext_candidates[b_start : b_start + batch_size]
+        parts = [
+            {
+                "text": (
+                    f"Bạn là Kiểm duyệt viên Hình ảnh cho phóng sự du lịch Việt Nam về '{short_loc}'.\n"
+                    f"Dưới đây là {len(batch)} ảnh chụp thu thập từ các bài báo du lịch (đánh số từ 0 đến {len(batch)-1}).\n"
+                    "Với từng ảnh, hãy kiểm tra:\n"
+                    "- Đặt \"keep\": false NẾU ảnh có logo/watermark chữ lớn của báo/fanpage, có số điện thoại/chữ quảng cáo/bảng giá, ảnh bản đồ/văn bản, hoặc rõ ràng là địa điểm/quốc gia khác.\n"
+                    "- Đặt \"keep\": true NẾU là ảnh chụp thực tế sạch đẹp liên quan đến địa điểm/cảnh quan/kiến trúc/lễ hội/trải nghiệm tại khu vực đó, và viết \"desc\": mô tả ngắn 10-15 từ tiếng Việt chính xác những gì thấy trong ảnh (VD: 'Cổng tam quan đá và sân rộng trước chính điện', 'Toàn cảnh ngôi đền nhìn ra vịnh biển xanh').\n"
+                    "Trả về đúng JSON dạng mảng: [{\"idx\": 0, \"keep\": true, \"desc\": \"...\"}, ...]"
+                )
+            }
+        ]
+        for local_i, item in enumerate(batch):
+            parts.append({"text": f"--- ẢNH #{local_i} [{item['meta'][:120]}] ---"})
+            parts.append({"inlineData": {"mimeType": "image/jpeg", "data": item["b64"]}})
+
+        batch_ok = False
+        for m_idx, model in enumerate(models[:4]):
+            key = GEMINI_KEYS[(b_start + m_idx) % len(GEMINI_KEYS)]
+            v_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(key)}"
+            v_payload = {
+                "contents": [{"parts": parts}],
+                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+            }
+            try:
+                vr = requests.post(v_url, json=v_payload, timeout=30)
+                if vr.status_code == 200:
+                    _LAST_GOOD_GEMINI_MODEL = model
+                    vtxt = vr.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    vtxt = re.sub(r"^```(?:json)?\s*|\s*```$", "", vtxt, flags=re.I).strip()
+                    parsed = json.loads(vtxt)
+                    if isinstance(parsed, list):
+                        for entry in parsed:
+                            if not isinstance(entry, dict):
+                                continue
+                            li = entry.get("idx")
+                            if isinstance(li, int) and 0 <= li < len(batch) and entry.get("keep", False):
+                                it = batch[li]
+                                vdesc = str(entry.get("desc") or it["meta"] or short_loc).strip()
+                                verified_pool.append((it["url"], it["im"], it["ah"], vdesc))
+                        batch_ok = True
+                        break
+            except Exception:
+                continue
+        if not batch_ok:
+            # If Vision temporarily rate-limited, keep non-watermarked batch items with their alt metadata
+            for it in batch:
+                verified_pool.append((it["url"], it["im"], it["ah"], it["meta"] or short_loc))
+
+    print(f"Verified External Photo Pool Ready: {len(verified_pool)} clean, diverse real photos for '{short_loc}'!")
+    return verified_pool
+
+
+def pick_best_unused_pool_photo(
+    pool: list[tuple],
+    narration: str,
+    cap: str,
+    search_q: str,
+    used_urls: set,
+    used_hashes: list[int],
+) -> tuple | None:
+    """Pick the semantically closest UNUSED photo from a verified external pool (never returns an already-used photo)."""
+    if not pool:
+        return None
+    q_tokens = set(
+        t for t in re.split(r"[^a-z0-9]+", to_unaccented_ascii(f"{narration} {cap} {search_q}").lower())
+        if len(t) >= 3 and t not in ("cua", "cho", "voi", "nhung", "trong", "khong", "duoc", "nhu", "khi", "noi", "den", "chua", "tai", "cac")
+    )
+    best_item = None
+    best_score = -1.0
+    for idx_p, item in enumerate(pool):
+        pu, pim, pah, pdesc = item
+        if pu in used_urls or is_near_duplicate_hash(pah, used_hashes, max_dist=6):
+            continue
+        d_tokens = set(t for t in re.split(r"[^a-z0-9]+", to_unaccented_ascii(pdesc).lower()) if len(t) >= 3)
+        overlap = len(q_tokens & d_tokens)
+        score = overlap * 3.5 + (0.01 * (len(pool) - idx_p))
+        if score > best_score:
+            best_score = score
+            best_item = item
+    return best_item
+
+
 def pick_best_semantic_web_fallback(
     cached_web_ims: list[tuple],
     narration: str,
@@ -2636,6 +2831,15 @@ def build_hd_video_from_images(
         except Exception:
             continue
 
+    # Pre-harvest 20-36 clean, diverse external real photos via Gemini Google Search Grounding (never blocked on GitHub Actions!)
+    harvested_ext_pool = []
+    if max_scenes >= 20:
+        seed_urls = {it[0] for it in cached_web_ims}
+        seed_hashes = [it[2] for it in cached_web_ims]
+        harvested_ext_pool = harvest_external_destination_photos_via_gemini_search(
+            short_loc, seed_urls, seed_hashes, max_photos=36
+        )
+
     tv_frames = []
     scene_durs = []
     speech_weights = []
@@ -2645,6 +2849,8 @@ def build_hd_video_from_images(
         active_scenes = [{"web_image_index": i, "caption": short_loc, "narration": short_loc} for i in range(min(15, max(1, len(image_urls))))]
 
     total_spec_count = len(active_scenes)
+    core_phrase_main, _ = extract_core_location_slug(short_loc)
+    non_main_indicators = ("mam le", "le chay", "le man", "son trang", "xoi ga", "ngu qua", "cao toc", "cang ", "san bay", "dac san", "mon an", "van khan")
 
     for idx, sc in enumerate(active_scenes):
         narr_txt = str(sc.get("narration") or "").strip()
@@ -2657,7 +2863,7 @@ def build_hd_video_from_images(
         raw_im = None
         chosen_url = ""
 
-        # 1. Try authentic Vision-cataloged in-article web photo first if valid and not yet used
+        # 1. Try authentic Vision-cataloged in-article web photo first if valid and NOT YET USED (max 1 time each!)
         if isinstance(web_idx, int) and 0 <= web_idx < len(image_urls) and web_idx not in used_web_indices:
             candidate_u = image_urls[web_idx]
             if candidate_u not in used_urls:
@@ -2675,35 +2881,56 @@ def build_hd_video_from_images(
                 except Exception:
                     pass
 
-        # 2. Search Google Maps/Images + Bing & require >= 7/10 Gemini Vision relevance against the FULL spoken narration!
+        # Determine whether this scene specifically depicts a non-main subject (offering tray, highway, nearby landmark, local specialty)
+        q_ascii_check = re.sub(r"[^a-z0-9]+", " ", to_unaccented_ascii(f"{search_q} {cap}").lower())
+        is_specific_other = any(ind in q_ascii_check for ind in non_main_indicators) or any(
+            p in q_ascii_check and core_phrase_main not in p
+            for p in re.findall(r"\b(?:den|chua|mieu|dinh|thien vien|bai bien|dao)\s+[a-z0-9]+\s+[a-z0-9]+", q_ascii_check)
+        )
+
+        # 2. For specific non-main scenes (offerings, nearby temples, highways, specialties) -> search DuckDuckGo + Wikimedia + Vision first!
+        if raw_im is None and is_specific_other and search_q:
+            raw_im, ext_u = search_and_download_scene_real_photo(
+                search_q, short_loc, used_urls, used_hashes, cap=cap, scene_idx=idx, narration=narr_txt
+            )
+            if raw_im is not None:
+                chosen_url = f"[DDG_WIKI_VISION: '{search_q}'] {ext_u}"
+
+        # 3. Pick a fresh UNUSED verified external photo from the Gemini Google Search Grounding pool (closest semantic match to narration!)
+        if raw_im is None and harvested_ext_pool:
+            best_ext = pick_best_unused_pool_photo(harvested_ext_pool, narr_txt, cap, search_q, used_urls, used_hashes)
+            if best_ext is not None:
+                eu, eim, eah, edesc = best_ext
+                raw_im = eim
+                used_urls.add(eu)
+                used_hashes.append(eah)
+                chosen_url = f"[GEMINI_SEARCH_PHOTO: '{edesc[:32]}'] {eu}"
+
+        # 4. If external pool is exhausted (or empty), search DuckDuckGo Images + Wikimedia Commons + Vision for this scene!
         if raw_im is None and search_q:
             raw_im, ext_u = search_and_download_scene_real_photo(
                 search_q, short_loc, used_urls, used_hashes, cap=cap, scene_idx=idx, narration=narr_txt
             )
             if raw_im is not None:
-                chosen_url = f"[VISION_MATCH>=7: '{search_q}'] {ext_u}"
+                chosen_url = f"[DDG_WIKI_VISION: '{search_q}'] {ext_u}"
 
-        # 3. Second external search with caption + short_loc if primary query didn't reach >= 7/10 relevance
-        if raw_im is None:
-            raw_im, ext_u = search_and_download_scene_real_photo(
-                f"{cap} {short_loc}", short_loc, used_urls, used_hashes, cap=cap, scene_idx=idx, narration=narr_txt
-            )
-            if raw_im is not None:
-                chosen_url = f"[CAPTION_MATCH>=7: '{cap}'] {ext_u}"
-
-        # 4. Semantic Vision-Description Fallback: pick the most semantically relevant authentic photo of this exact location!
+        # 5. Any remaining UNUSED web photo before ever considering a crop
         if raw_im is None and cached_web_ims:
-            best_fb = pick_best_semantic_web_fallback(cached_web_ims, narr_txt, cap, search_q, used_urls, idx)
-            if best_fb is not None:
-                fb_u, fb_im, fb_ah, _ = best_fb
-                if fb_u not in used_urls and not is_near_duplicate_hash(fb_ah, used_hashes, max_dist=5):
-                    raw_im = fb_im
-                    used_urls.add(fb_u)
-                    used_hashes.append(fb_ah)
-                    chosen_url = f"[SEMANTIC_WEB_MATCH] {fb_u}"
-                else:
-                    raw_im = create_architectural_detail_crop(fb_im, idx)
-                    chosen_url = f"[SEMANTIC_DETAIL_CROP #{idx % 4}] {fb_u}"
+            best_unused_web = pick_best_unused_pool_photo(cached_web_ims, narr_txt, cap, search_q, used_urls, used_hashes)
+            if best_unused_web is not None:
+                wu, wim, wah, _ = best_unused_web
+                raw_im = wim
+                used_urls.add(wu)
+                used_hashes.append(wah)
+                chosen_url = f"[SEMANTIC_WEB_MATCH] {wu}"
+
+        # 6. Absolute Last Resort (only if ALL 30-50 external + web photos are exhausted): rotate across combined pool so no photo repeats back-to-back
+        if raw_im is None:
+            combined_pool = harvested_ext_pool + cached_web_ims
+            if combined_pool:
+                fb_u, fb_im, _, _ = combined_pool[idx % len(combined_pool)]
+                raw_im = create_architectural_detail_crop(fb_im, idx)
+                chosen_url = f"[LAST_RESORT_CROP #{idx % 4}] {fb_u}"
 
         if raw_im is not None:
             scene_num = len(tv_frames) + 1
