@@ -2995,6 +2995,13 @@
       "duration_sec": 301.2,
       "ready_for_yt": true,
       "published_at": "10/12/2026 00:09"
+    },
+    "video_cache": {
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/chua-tra-bao-loc-ngoi-chua-binh-yen-giua-doi-che-hd-video.mp4",
+      "duration_sec": 95.8,
+      "short_loc": "Chùa Trà Bảo Lộc",
+      "bright_v2": true,
+      "cached_at": "15/12/2026 00:10"
     }
   },
   "https://dulichcheckin.com/linh-dia-trai-gao-den-thanh-anton/": {
