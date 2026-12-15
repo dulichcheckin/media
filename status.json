@@ -3649,5 +3649,14 @@
       "ready_for_yt": true,
       "published_at": "14/12/2026 00:10"
     }
+  },
+  "https://dulichcheckin.com/kinh-nghiem-di-den-quan-thanh-ha-noi/": {
+    "video_cache": {
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/kinh-nghiem-di-den-quan-thanh-ha-noi-gia-ve-gio-mo-cua-kien-truc-tu-a--hd-video.mp4",
+      "duration_sec": 111.0,
+      "short_loc": "Đền Quán Thánh Hà Nội",
+      "bright_v2": true,
+      "cached_at": "16/12/2026 00:11"
+    }
   }
 }
