@@ -3674,6 +3674,14 @@
       "feed_url": "https://dulichcheckin.github.io/media/spotify.xml",
       "duration_sec": 250.7,
       "published_at": "16/12/2026 12:31"
+    },
+    "archive": {
+      "title": "Cẩm nang đền Quán Thánh Hà Nội: Lịch sử, kiến trúc và kinh nghiệm đi lễ",
+      "archive_url": "https://archive.org/details/dulichcheckin-kinh-nghiem-di-den-quan-thanh-ha-noi-gia-v-f15457",
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/kinh-nghiem-di-den-quan-thanh-ha-noi-gia-ve-gio-mo-cua-kien-truc-tu-a--hd-video.mp4",
+      "status": "ok",
+      "duration_sec": 111.0,
+      "published_at": "16/12/2026 13:09"
     }
   }
 }
