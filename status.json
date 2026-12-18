@@ -3697,6 +3697,14 @@
       "feed_url": "https://dulichcheckin.github.io/media/castbox.xml",
       "duration_sec": 237.0,
       "published_at": "17/12/2026 11:14"
+    },
+    "dailymotion": {
+      "title": "Kinh nghiệm đi đền Quán Thánh: Giá vé, kiến trúc và văn khấn chuẩn",
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/kinh-nghiem-di-den-quan-thanh-ha-noi-gia-ve-gio-mo-cua-kien-truc-tu-a--hd-video.mp4",
+      "video_url": "https://www.dailymotion.com/video/xc69lh2",
+      "dm_status": "ok",
+      "duration_sec": 111.0,
+      "published_at": "18/12/2026 08:10"
     }
   }
 }
