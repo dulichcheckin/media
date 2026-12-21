@@ -3373,6 +3373,13 @@
       "duration_sec": 304.0,
       "ready_for_yt": true,
       "published_at": "12/12/2026 00:10"
+    },
+    "video_cache": {
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/linh-dia-trai-gao-den-thanh-anton-lich-le-va-kinh-nghiem-hanh-huong-hd-video.mp4",
+      "duration_sec": 140.5,
+      "short_loc": "Linh địa Trại Gáo Đền Thánh Antôn",
+      "bright_v2": true,
+      "cached_at": "22/12/2026 00:10"
     }
   },
   "https://dulichcheckin.com/chua-dau-thuong-tin-ha-noi/": {
