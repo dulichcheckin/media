@@ -1412,126 +1412,267 @@ Trả về đúng JSON với 1 khóa duy nhất: "chapter2_speech"."""
         res_cb["speech_script"] = (safe_str(res_cb.get("chapter1_speech"), " ") + "\n\n" + ch2_cb).strip()
         return res_cb
 
-    if channel == "dailymotion":
-        img_items = article.get("image_items") or []
-        img_catalog = "\n".join(
-            f"- Ảnh #{idx}: {it.get('desc') or 'Hình ảnh thực tế địa điểm'}"
-            for idx, it in enumerate(img_items)
-        )
-        prompt = f"""{base}
-
-KHO ẢNH ĐA NGUỒN CỦA ĐỊA ĐIỂM (GỒM TOÀN BỘ ẢNH TRÊN BÀI WEB + ẢNH NGOÀI):
-{img_catalog}
-
-NHIỆM VỤ RIÊNG CHO VIDEO [DAILYMOTION - KỊCH BẢN BIÊN TẬP VIÊN TRUYỀN HÌNH MẠCH LẠC 1.5 - 2 PHÚT]:
-1. QUY TẮC SỐ 1 (ƯU TIÊN MẠCH BÀI NÓI LOGIC & ĐẦY ĐỦ THÔNG TIN TRƯỚC, KHÔNG BỊ BÓ HẸP BỞI THẺ ALT):
-   - Hãy đọc toàn bộ nội dung bài viết gốc để soạn một kịch bản thuyết minh du lịch hoàn chỉnh, sâu sắc, mạch lạc từ đầu đến cuối dài khoảng 260-340 từ (tương đương video dài 1 phút 30 giây - 2 phút).
-   - Kịch bản phải đầy đủ thông tin giá trị từ bài gốc (vị trí, nguồn gốc/lịch sử/sự tích, những nét kiến trúc hoặc cảnh quan đặc sắc nhất, thời điểm tham quan, giá vé/giờ mở cửa, kinh nghiệm thực tế và lưu ý quan trọng), kể cả những thông tin không nằm trong thẻ alt ảnh!
-   - Viết theo lối văn nói Biên tập viên truyền hình ngọt ngào, điềm đạm: chủ động đặt dấu phẩy (,) và dấu gạch ngang (—) ở các nhịp chuyển ý để giọng đọc nhấn nhá truyền cảm.
-2. QUY TẮC SỐ 2 (CHIA KỊCH BẢN THÀNH 10 - 15 PHÂN CẢNH & CHỌN ẢNH MINH HỌA PHÙ HỢP):
-   - Chia bài thuyết minh hoàn chỉnh đó thành 10 đến 15 phân cảnh nối tiếp nhau ("scenes").
-   - Với mỗi phân cảnh, chọn bức ảnh phù hợp nhất trong kho ảnh trên ("image_index": số nguyên từ 0 đến {max(0, len(img_items)-1)}) và viết 1 dòng tiêu đề phụ đề ngắn gọn có dấu ("caption": 5-10 từ tóm tắt ý chính của cảnh đó để hiển thị lên thanh băng chữ truyền hình ở góc dưới video).
-   - Hãy sử dụng đa dạng hết các bức ảnh đẹp trong kho ảnh (cả ảnh bài web lẫn ảnh ngoài).
-3. "short_location_name": Tên địa điểm/chủ đề cốt lõi có dấu đầy đủ ngữ nghĩa (3-6 từ).
-4. "title": Tiêu đề video du lịch thu hút, rõ địa điểm, có dấu tiếng Việt (45-75 ký tự).
-5. "description": Bài viết mô tả video chuyên sâu dài khoảng 420-550 từ (tận dụng tối đa khung 2600-2950 ký tự của Dailymotion, văn bản thuần chia 4 đoạn rõ ràng bằng \\n\\n, KHÔNG dùng thẻ HTML, KHÔNG tự chèn URL).
-6. "tags": Chuỗi 5-8 từ khóa tiếng Việt ngăn cách bởi dấu phẩy.
-
-Trả về đúng JSON với 5 khóa:
-- "short_location_name": chuỗi
-- "title": chuỗi
-- "scenes": mảng 10-15 object [{{"image_index": số_nguyên, "caption": "Dòng tiêu đề ngắn 5-10 từ hiện trên màn hình", "narration": "Đoạn lời bình 18-28 từ của biên tập viên"}}]
-- "description": chuỗi
-- "tags": chuỗi"""
-        res = call_gemini_json(prompt, key_offset=2)
-        if not isinstance(res, dict):
-            res = {}
-        scenes = res.get("scenes") or []
-        if scenes and isinstance(scenes, list):
-            clean_narrs = []
-            for s in scenes:
-                if isinstance(s, dict) and str(s.get("narration", "")).strip():
-                    nt = str(s.get("narration", "")).strip()
-                    if not nt.endswith((".", "!", "?")):
-                        nt += "."
-                    s["narration"] = nt
-                    clean_narrs.append(nt)
-            res["speech_script"] = "\n\n".join(clean_narrs)
-        if not res.get("speech_script"):
-            res["speech_script"] = f"Cùng Du Lịch Checkin khám phá {article['h1']}."
-        if not res.get("title"):
-            res["title"] = article["h1"]
-        if not res.get("description"):
-            res["description"] = article["content"][:2200]
-        return res
-
-    if channel == "youtube":
+    if channel in ("youtube", "dailymotion", "archive", "bluesky_video"):
         web_items = article.get("web_image_items") or []
         web_catalog = "\n".join(
             f"- Ảnh gốc bài web #{idx}: {it.get('desc') or 'Hình ảnh thực tế trong bài'}"
             for idx, it in enumerate(web_items)
         )
-        max_web_idx = max(0, len(web_items) - 1)
-        ckpt = (read_status_json().get(article["url"]) or {}).get("yt_checkpoint") or {}
+        ckpt_field_map = {
+            "youtube": "yt_checkpoint",
+            "dailymotion": "dm_checkpoint",
+            "archive": "ia_checkpoint",
+            "bluesky_video": "bs_checkpoint",
+        }
+        ckpt_field = ckpt_field_map[channel]
+        key_seed_map = {"youtube": 0, "dailymotion": 2, "archive": 3, "bluesky_video": 4}
+        key_seed = key_seed_map[channel]
+        ckpt = (read_status_json().get(article["url"]) or {}).get(ckpt_field) or {}
 
-        # Micro-Chunk 1: Lightweight SEO Metadata (~5s, ~500 output tokens)
-        if ckpt.get("seo_meta") and isinstance(ckpt.get("seo_meta"), dict) and ckpt["seo_meta"].get("title"):
-            print("Resuming YouTube SEO Metadata from checkpoint!")
-            seo_meta = ckpt["seo_meta"]
-        else:
-            prompt_seo = f"""{base}
-
-NHIỆM VỤ BƯỚC 1 (SOẠN BỘ METADATA SEO YOUTUBE CHUYÊN SÂU):
+        # Platform-specific SEO Metadata & Editorial Persona (ensuring ZERO duplicate scripts across platforms!)
+        if channel == "youtube":
+            persona_desc = (
+                "PHONG CÁCH RIÊNG [YOUTUBE - PHÓNG SỰ CẨM NANG TRUYỀN HÌNH]: "
+                "Giọng điệu Biên tập viên du lịch truyền hình ấm áp, trang trọng, giàu hình ảnh và dẫn dắt mượt mà như chương trình khám phá văn hóa."
+            )
+            seo_instruction = """NHIỆM VỤ BƯỚC 1 (SOẠN BỘ METADATA SEO YOUTUBE CHUYÊN SÂU):
 1. "short_location_name": Tên địa điểm cốt lõi có dấu (3-6 từ, VD: "Đền Cặp Tiên Vân Đồn").
 2. "title": Tiêu đề video YouTube hấp dẫn, chuẩn SEO (50-85 ký tự).
 3. "description": Bài cẩm nang mô tả video YouTube chuyên sâu dài 480-580 từ (chia 4-5 đoạn bằng \\n\\n, văn bản thuần không HTML, không tự chèn URL).
 4. "tags": Chuỗi 8-12 từ khóa ngăn cách bởi dấu phẩy.
-
 Trả về đúng JSON với 4 khóa: "short_location_name", "title", "description", "tags"."""
-            seo_meta = call_gemini_json(prompt_seo, key_offset=0)
+        elif channel == "dailymotion":
+            persona_desc = (
+                "PHONG CÁCH RIÊNG [DAILYMOTION - TRẢI NGHIỆM THỰC TẾ CỦA LỮ KHÁCH]: "
+                "Giọng điệu gần gũi, đời thường, thực tế như người bạn đồng hành đã đi trực tiếp đang chia sẻ review chân thực và mẹo đi hay nhất. "
+                "Cách mở đầu, cách đặt câu và ví dụ phải KHÁC HẲN lối phóng sự truyền hình!"
+            )
+            seo_instruction = """NHIỆM VỤ BƯỚC 1 (SOẠN BỘ METADATA SEO DAILYMOTION CHUYÊN SÂU - KHÁC TIÊU ĐỀ YOUTUBE):
+1. "short_location_name": Tên địa điểm cốt lõi có dấu (3-6 từ).
+2. "title": Tiêu đề video du lịch góc nhìn trải nghiệm thực tế (45-78 ký tự, khác phong cách YouTube).
+3. "description": Bài viết mô tả video chuyên sâu dài 420-550 từ (văn bản thuần chia 4 đoạn bằng \\n\\n, KHÔNG dùng thẻ HTML, KHÔNG tự chèn URL).
+4. "tags": Chuỗi 5-8 từ khóa tiếng Việt ngăn cách bởi dấu phẩy.
+Trả về đúng JSON với 4 khóa: "short_location_name", "title", "description", "tags"."""
+        elif channel == "archive":
+            persona_desc = (
+                "PHONG CÁCH RIÊNG [INTERNET ARCHIVE - PHIM TƯ LIỆU DI SẢN & KHẢO CỨU VĂN HÓA]: "
+                "Giọng điệu sâu lắng, chuẩn mực, giàu chiều sâu lịch sử - văn hóa như phim tài liệu lưu trữ di sản Việt Nam. "
+                "Diễn đạt hoàn toàn độc lập, văn phong trang nhã khác hẳn vlog hay cẩm nang thông thường!"
+            )
+            seo_instruction = """NHIỆM VỤ BƯỚC 1 (SOẠN BỘ METADATA TƯ LIỆU ARCHIVE.ORG - HTML SEO):
+1. "short_location_name": Tên địa điểm cốt lõi có dấu (3-6 từ).
+2. "title": Tiêu đề tư liệu văn hóa - di sản có dấu chuẩn mực (50-85 ký tự, khác YouTube và Dailymotion).
+3. "description": Bài viết chuyên khảo & hướng dẫn du lịch dài 500-650 từ định dạng HTML sạch (chia 4-5 đoạn bằng thẻ <p>...</p>, có thể dùng <h2>/<h3> và <ul>/<li>, KHÔNG tự chèn URL).
+4. "tags": Chuỗi 6-10 từ khóa tiếng Việt ngăn cách bởi dấu phẩy.
+Trả về đúng JSON với 4 khóa: "short_location_name", "title", "description", "tags"."""
+        else:  # bluesky_video (~2.5 min, 20 scenes, safely under Bluesky's 180s hard video limit)
+            persona_desc = (
+                "PHONG CÁCH RIÊNG [BLUESKY - NHẬT KÝ KHÁM PHÁ TINH GỌN & ĐẮT GIÁ]: "
+                "Giọng điệu trẻ trung, sắc nét, đi thẳng vào những điểm ấn tượng nhất và mẹo thực tế ngắn gọn súc tích."
+            )
+            seo_instruction = """NHIỆM VỤ BƯỚC 1 (SOẠN BÀI ĐĂNG NGẮN BLUESKY KÈM VIDEO):
+1. "short_location_name": Tên địa điểm cốt lõi có dấu (3-6 từ).
+2. "title": Tiêu đề ngắn gọn giới thiệu video điểm đến (45-70 ký tự).
+3. "description": Đoạn chia sẻ thực tế súc tích dài 145-190 ký tự (tuyệt đối không quá 195 ký tự), có nhắc tự nhiên cụm từ "short_location_name", không emoji, không URL.
+4. "tags": Chuỗi 4-6 từ khóa ngăn cách bởi dấu phẩy.
+Trả về đúng JSON với 4 khóa: "short_location_name", "title", "description", "tags"."""
+
+        # Micro-Chunk 1: Lightweight SEO Metadata
+        if ckpt.get("seo_meta") and isinstance(ckpt.get("seo_meta"), dict) and ckpt["seo_meta"].get("title"):
+            print(f"Resuming {channel.upper()} SEO Metadata from checkpoint!")
+            seo_meta = ckpt["seo_meta"]
+        else:
+            prompt_seo = f"{base}\n\n{seo_instruction}"
+            seo_meta = call_gemini_json(prompt_seo, key_offset=key_seed)
             if not isinstance(seo_meta, dict):
                 seo_meta = {}
             ckpt["seo_meta"] = seo_meta
-            update_status_json(article["url"], "yt_checkpoint", ckpt)
+            update_status_json(article["url"], ckpt_field, ckpt)
 
-        # Shared strict photo search rules for all 4 scene micro-chunks
-        photo_rules = f"""QUY TẮC GÁN ẢNH THẬT KHỚP 100% VỚI TỪNG CÂU VOICE (CHỈ DÙNG 100% ẢNH CHỤP THẬT TẠI ĐỊA ĐIỂM):
-- Với cảnh khớp trực tiếp với một tấm ảnh gốc bài web được phép dùng trong phần này (mỗi tấm chỉ dùng ĐÚNG 1 LẦN DUY NHẤT): Đặt `"web_image_index": số_nguyên`.
-- Với tất cả các cảnh còn lại (đặt `"web_image_index": -1`), BẮT BUỘC viết `"search_query_vi"`: Cụm từ khóa tìm kiếm Google Maps / Google Hình Ảnh bằng Tiếng Việt thật cụ thể (5-10 từ) mô tả ĐÚNG ĐỊA DANH / DI TÍCH / VỊNH BIỂN / LỄ VẬT / ĐIỂM THAM QUAN tại Việt Nam đang được nói trong câu "narration" của cảnh đó!
-- CẤM TUYỆT ĐỐI tìm vật liệu xây dựng hay đồ vật rời rạc (CẤM tìm 'ngói mũi hài', 'gỗ lim', 'gạch', 'đá xanh', 'chai nhựa', 'can nước', 'vách núi đá') vì sẽ ra ảnh shop bán hàng hoặc núi Trung Quốc! Mọi cụm `"search_query_vi"` của 10 cảnh phải KHÁC NHAU 100% và luôn gắn rõ tên địa danh tại Việt Nam."""
+        # Shared strict photo search & chronology rules
+        photo_rules = (
+            "QUY TẮC GÁN ẢNH THẬT KHỚP 100% VỚI TỪNG CÂU VOICE & ĐÚNG TRÌNH TỰ KHÔNG GIAN:\n"
+            "- CHỈ đặt \"web_image_index\": số_nguyên KHI tấm ảnh web đó khớp ĐÚNG HẠNG MỤC đang nói ở cảnh đó (mỗi tấm chỉ dùng ĐÚNG 1 LẦN, TUYỆT ĐỐI KHÔNG đảo lộn mạch chuyện chỉ để nhét ảnh web!). Nếu không có ảnh web khớp đúng cảnh, đặt \"web_image_index\": -1.\n"
+            "- Với mọi cảnh có \"web_image_index\": -1, BẮT BUỘC viết \"search_query_vi\": Cụm từ khóa tìm ảnh bằng Tiếng Việt cụ thể (5-10 từ) mô tả ĐÚNG ĐỊA DANH / HẠNG MỤC KIẾN TRÚC / VỊNH BIỂN / MÂM LỄ / ĐƯỜNG ĐI đang nói trong câu \"narration\" của cảnh đó.\n"
+            "- CẤM tìm vật liệu rời rạc ('ngói mũi hài', 'gỗ lim', 'gạch', 'đá xanh', 'chai nhựa', 'vách núi đá'). Mọi \"search_query_vi\" trong phần này phải KHÁC NHAU 100%."
+        )
 
-        chunk_specs = [
-            (
-                "chunk_1",
-                1,
-                "PHẦN 1/4 (CẢNH 1-10): MỞ ĐẦU, VỊ TRÍ ĐỊA LÝ, CẢNH QUAN BAO QUÁT & LỊCH SỬ / SỰ TÍCH",
-                "CHỈ nói về: (1) Lời chào mở đầu ấn tượng và vị trí địa lý cụ thể, (2) Khung cảnh thiên nhiên/vịnh biển/cảnh quan xung quanh, (3) Lịch sử hình thành di tích và câu chuyện sự tích nhân vật thờ phụng. KHÔNG nói trước sang kiến trúc chi tiết, sắm lễ hay lịch trình.",
-                [i for i in range(0, min(3, len(web_items)))],
-            ),
-            (
-                "chunk_2",
-                2,
-                "PHẦN 2/4 (CẢNH 11-20): HÀNH TRÌNH KIẾN TRÚC TỪ NGOÀI VÀO TRONG, CÁC BAN THỜ & ĐIỂM NHẤN KHÔNG GIAN",
-                "CHỈ đi sâu miêu tả trực quan từng hạng mục kiến trúc theo trình tự bước chân từ ngoài vào trong: cổng tam quan/lối vào, cầu đá/sân đền, chính điện, các ban thờ/tượng thờ chính, Động Sơn Trang, Giếng Tiên và thế phong thủy. TUYỆT ĐỐI KHÔNG nhắc lại vị trí địa lý hay lịch sử sự tích đã kể ở Phần 1.",
-                [i for i in range(3, min(7, len(web_items)))],
-            ),
-            (
-                "chunk_3",
-                3,
-                "PHẦN 3/4 (CẢNH 21-30): LỄ HỘI, THỜI ĐIỂM ĐẸP, GIỜ MỞ CỬA, LỘ TRÌNH DI CHUYỂN & HƯỚNG DẪN SẮM LỄ",
-                "CHỈ chia sẻ thông tin thực tế đi lại & chuẩn bị: lễ hội truyền thống hằng năm, thời điểm tham quan lý tưởng, giờ mở cửa/giá vé, lộ trình di chuyển chi tiết (cao tốc, cầu, bến cảng) và cách sắm lễ đầy đủ (lễ chay hương hoa ngũ quả, lễ mặn, lễ Sơn Trang, ban Công Đồng). TUYỆT ĐỐI KHÔNG miêu tả lại kiến trúc hay sự tích đã nói ở Phần 1-2.",
-                [i for i in range(7, min(10, len(web_items)))],
-            ),
-            (
-                "chunk_4",
-                4,
-                "PHẦN 4/4 (CẢNH 31-40): TRÌNH TỰ DÂNG HƯƠNG, VĂN KHẤN, LƯU Ý ỨNG XỬ, ĐIỂM LÂN CẬN, ĐẶC SẢN & LỜI KẾT",
-                "CHỈ nói về: trình tự dâng hương & đọc văn khấn, nghi thức xin nước/lộc (nếu có trong bài), lưu ý trang phục và ứng xử nơi linh thiêng, gợi ý kết hợp tham quan các địa điểm lân cận có trong bài, đặc sản địa phương và lời chào kết ấm áp. TUYỆT ĐỐI KHÔNG lặp lại cách sắm lễ, đường đi hay kiến trúc đã nói ở Phần 1-3.",
-                [i for i in range(10, len(web_items))],
-            ),
-        ]
+        # Strict 1-Way Chronological Blueprint per platform (NEVER jumps backwards from interior altar back to outer gate!)
+        if channel == "bluesky_video":
+            chunk_specs = [
+                (
+                    "chunk_1",
+                    1,
+                    "HỒI 1/2 (CẢNH 1-10): TOÀN CẢNH, LỊCH SỬ & HÀNH TRÌNH BƯỚC CHÂN 1 CHIỀU TỪ NGOÀI CỔNG VÀO BÊN TRONG",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 1 ĐẾN CẢNH 10:\n"
+                    "- Cảnh 1-2: Mở đầu ấn tượng, vị trí địa lý & khung cảnh bao quát từ xa.\n"
+                    "- Cảnh 3-4: Lịch sử hình thành & nét sự tích/ý nghĩa nổi bật nhất.\n"
+                    "- Cảnh 5-6: Lối vào, Cổng Tam Quan/cổng chính và khuôn viên sân ngoài (BÊN NGOÀI).\n"
+                    "- Cảnh 7-8: Mặt tiền và bước vào BÊN TRONG chính điện, không gian thờ tự / ban thờ chính.\n"
+                    "- Cảnh 9-10: Điểm nhấn phía sau/bên cạnh (động, giếng, khuôn viên phụ) & cảm nhận không gian.\n"
+                    "LUẬT SẮT: Đã bước vào BÊN TRONG (Cảnh 7+) thì TUYỆT ĐỐI CẤM quay ngược ra ngoài nói lại cổng hay sân ngoài!",
+                    [i for i in range(0, min(5, len(web_items)))],
+                ),
+                (
+                    "chunk_2",
+                    2,
+                    "HỒI 2/2 (CẢNH 11-20): THỜI ĐIỂM ĐẸP, ĐƯỜNG ĐI, SẮM LỄ, LƯU Ý & GỢI Ý KẾT HỢP",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 11 ĐẾN CẢNH 20:\n"
+                    "- Cảnh 11-12: Thời điểm tham quan đẹp nhất, lễ hội & giờ mở cửa.\n"
+                    "- Cảnh 13-14: Lộ trình di chuyển, phương tiện & gửi xe thuận tiện.\n"
+                    "- Cảnh 15-16: Hướng dẫn sắm lễ / chuẩn bị hành trang và dâng hương gọn gàng.\n"
+                    "- Cảnh 17-18: Lưu ý trang phục, ứng xử và mẹo đi thực tế.\n"
+                    "- Cảnh 19-20: Gợi ý điểm tham quan lân cận, đặc sản & lời chào kết.\n"
+                    "TUYỆT ĐỐI KHÔNG quay lại miêu tả cổng, sân hay kiến trúc đã nói ở Hồi 1.",
+                    [i for i in range(5, len(web_items))],
+                ),
+            ]
+        elif channel == "dailymotion":
+            chunk_specs = [
+                (
+                    "chunk_1",
+                    1,
+                    "HỒI 1/4 (CẢNH 1-10): GÓC NHÌN LỮ KHÁCH — CHUẨN BỊ, ĐƯỜNG ĐI & ẤN TƯỢNG TỪ XA",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 1 ĐẾN CẢNH 10:\n"
+                    "- Cảnh 1-2: Lời mở đầu gần gũi kiểu review thực tế & vị trí điểm đến.\n"
+                    "- Cảnh 3-5: Thời điểm đẹp nhất để đi, giờ mở cửa & cách di chuyển, cung đường tới nơi.\n"
+                    "- Cảnh 6-8: Khung cảnh thiên nhiên xung quanh khi vừa đặt chân tới bãi xe / khu vực ngoài.\n"
+                    "- Cảnh 9-10: Tóm lược nhanh câu chuyện lịch sử & lý do nơi đây thu hút du khách.",
+                    [i for i in range(0, min(3, len(web_items)))],
+                ),
+                (
+                    "chunk_2",
+                    2,
+                    "HỒI 2/4 (CẢNH 11-20): DẠO BƯỚC 1 CHIỀU TỪ CỔNG NGOÀI VÀO TẬN CHÍNH ĐIỆN & KHU VỰC SAU",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ BƯỚC CHÂN 1 CHIỀU TỪ NGOÀI VÀO TRONG (CẤM NHẢY NGƯỢC RA NGOÀI):\n"
+                    "- Cảnh 11-12: Đứng trước Cổng Tam Quan / cổng chính bên ngoài.\n"
+                    "- Cảnh 13-14: Bước qua cổng vào sân ngoài, cầu đá, cây xanh, khuôn viên ngoài.\n"
+                    "- Cảnh 15-16: Ngắm mặt tiền, mái ngói, cột gỗ, kiến trúc bên ngoài chính điện.\n"
+                    "- Cảnh 17-18: Bước vào BÊN TRONG chính điện, không gian thờ tự, ban thờ chính & tượng thờ.\n"
+                    "- Cảnh 19-20: Khám phá các hạng mục phía sau/bên cạnh (động, giếng, nhà tổ, góc nhìn phong thủy).\n"
+                    "LUẬT SẮT: Từ Cảnh 17 trở đi đã vào BÊN TRONG, tuyệt đối không nhảy ngược ra cổng tam quan hay sân ngoài!",
+                    [i for i in range(3, min(7, len(web_items)))],
+                ),
+                (
+                    "chunk_3",
+                    3,
+                    "HỒI 3/4 (CẢNH 21-30): KINH NGHIỆM SẮM LỄ, NGHI THỨC DÂNG HƯƠNG & MẸO ĐI THỰC TẾ",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 21 ĐẾN CẢNH 30:\n"
+                    "- Cảnh 21-24: Hướng dẫn sắm lễ chi tiết theo từng mâm (lễ chay, lễ mặn, lễ chuyên biệt nếu có trong bài).\n"
+                    "- Cảnh 25-27: Trình tự hạ lễ, dâng hương, đọc văn khấn & nghi thức cầu bình an.\n"
+                    "- Cảnh 28-30: Những lưu ý quan trọng về trang phục, ứng xử, bảo quản tư trang & mẹo tránh đông.",
+                    [i for i in range(7, min(10, len(web_items)))],
+                ),
+                (
+                    "chunk_4",
+                    4,
+                    "HỒI 4/4 (CẢNH 31-40): LỄ HỘI, ĐIỂM CHECK-IN LÂN CẬN, ĐẶC SẢN & TỔNG KẾT CHUYẾN ĐI",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 31 ĐẾN CẢNH 40:\n"
+                    "- Cảnh 31-33: Không khí mùa lễ hội truyền thống hằng năm và hoạt động đặc sắc.\n"
+                    "- Cảnh 34-36: Gợi ý kết hợp lịch trình tham quan các địa điểm nổi tiếng lân cận có trong bài.\n"
+                    "- Cảnh 37-38: Ẩm thực, đặc sản địa phương nên thưởng thức hoặc mua làm quà.\n"
+                    "- Cảnh 39-40: Đúc kết trải nghiệm thực tế và lời chào kết thân thiện.",
+                    [i for i in range(10, len(web_items))],
+                ),
+            ]
+        elif channel == "archive":
+            chunk_specs = [
+                (
+                    "chunk_1",
+                    1,
+                    "HỒI 1/4 (CẢNH 1-10): TƯ LIỆU ĐỊA LÝ – VĂN HÓA VÙNG MIỀN & KHẢO CỨU LỊCH SỬ",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 1 ĐẾN CẢNH 10:\n"
+                    "- Cảnh 1-3: Bối cảnh địa lý, địa thế phong thủy và cảnh quan tự nhiên bao quanh di tích.\n"
+                    "- Cảnh 4-7: Dòng chảy lịch sử hình thành, các mốc thời gian và dấu ấn văn hóa qua các thời kỳ.\n"
+                    "- Cảnh 8-10: Khảo cứu sự tích nhân vật thờ phụng / giá trị tinh thần cốt lõi của di sản.",
+                    [i for i in range(0, min(3, len(web_items)))],
+                ),
+                (
+                    "chunk_2",
+                    2,
+                    "HỒI 2/4 (CẢNH 11-20): KHẢO TẢ KIẾN TRÚC 1 CHIỀU TỪ NGOẠI THẤT VÀO NỘI ĐIỆN",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ KHÔNG GIAN 1 CHIỀU TỪ NGOÀI VÀO TRONG (CẤM NHẢY NGƯỢC):\n"
+                    "- Cảnh 11-12: Lối dẫn và kiến trúc Cổng Tam Quan / cổng vào phía ngoài.\n"
+                    "- Cảnh 13-14: Bố cục sân ngoài, cầu đá, cảnh quan khuôn viên phía trước.\n"
+                    "- Cảnh 15-16: Nghệ thuật kiến trúc ngoại thất chính điện (mái, cột, chạm khắc).\n"
+                    "- Cảnh 17-18: Không gian NỘI ĐIỆN bên trong, hệ thống ban thờ, hoành phi, câu đối & tượng thờ.\n"
+                    "- Cảnh 19-20: Các công trình phụ trợ phía sau / bên cạnh (động, giếng cổ, hậu cung).\n"
+                    "LUẬT SẮT: Đã khảo tả NỘI ĐIỆN (Cảnh 17+) thì TUYỆT ĐỐI CẤM nhảy ngược ra cổng hay sân ngoài!",
+                    [i for i in range(3, min(7, len(web_items)))],
+                ),
+                (
+                    "chunk_3",
+                    3,
+                    "HỒI 3/4 (CẢNH 21-30): SINH HOẠT TÍN NGƯỠNG, LỄ HỘI & PHONG TỤC DÂNG LỄ",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 21 ĐẾN CẢNH 30:\n"
+                    "- Cảnh 21-23: Lễ hội truyền thống thường niên và đời sống tín ngưỡng của người dân địa phương.\n"
+                    "- Cảnh 24-27: Phong tục sắm lễ truyền thống (lễ chay, lễ mặn, lễ vật đặc trưng theo bài gốc).\n"
+                    "- Cảnh 28-30: Nghi thức dâng hương, văn khấn và chuẩn mực ứng xử văn hóa nơi tôn nghiêm.",
+                    [i for i in range(7, min(10, len(web_items)))],
+                ),
+                (
+                    "chunk_4",
+                    4,
+                    "HỒI 4/4 (CẢNH 31-40): THÔNG TIN THAM QUAN HIỆN NAY, LIÊN KẾT DI SẢN VÙNG & LỜI KẾT",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 31 ĐẾN CẢNH 40:\n"
+                    "- Cảnh 31-33: Giờ mở cửa, thời điểm thuận lợi và chỉ dẫn đường đi tới di tích hiện nay.\n"
+                    "- Cảnh 34-37: Quần thể điểm đến di sản, thắng cảnh lân cận & nét ẩm thực bản địa.\n"
+                    "- Cảnh 38-40: Giá trị bảo tồn di sản hôm nay và lời kết sâu lắng của phim tư liệu.",
+                    [i for i in range(10, len(web_items))],
+                ),
+            ]
+        else:  # youtube (default TV Documentary 4-act strict 1-way walking tour)
+            chunk_specs = [
+                (
+                    "chunk_1",
+                    1,
+                    "HỒI 1/4 (CẢNH 1-10): MỞ ĐẦU, VỊ TRÍ ĐỊA LÝ, CẢNH QUAN BAO QUÁT & LỊCH SỬ / SỰ TÍCH",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 1 ĐẾN CẢNH 10:\n"
+                    "- Cảnh 1-2: Lời chào mở đầu ấn tượng và vị trí địa lý cụ thể trên bản đồ.\n"
+                    "- Cảnh 3-5: Khung cảnh thiên nhiên, vịnh biển/cảnh quan xung quanh nhìn từ xa.\n"
+                    "- Cảnh 6-10: Lịch sử hình thành di tích và câu chuyện sự tích nhân vật thờ phụng theo trục thời gian xưa đến nay.\n"
+                    "KHÔNG nói trước sang kiến trúc cổng/chính điện, sắm lễ hay đường đi.",
+                    [i for i in range(0, min(3, len(web_items)))],
+                ),
+                (
+                    "chunk_2",
+                    2,
+                    "HỒI 2/4 (CẢNH 11-20): HÀNH TRÌNH BƯỚC CHÂN 1 CHIỀU TỪ CỔNG NGOÀI VÀO BÊN TRONG CHÍNH ĐIỆN",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ BƯỚC CHÂN 1 CHIỀU TỪ NGOÀI VÀO TRONG (TUYỆT ĐỐI CẤM NHẢY CÓC NGƯỢC LẠI):\n"
+                    "- Cảnh 11-12: Lối vào và Cổng Tam Quan / cổng chính (BÊN NGOÀI).\n"
+                    "- Cảnh 13-14: Bước qua cổng vào sân đền, cầu đá, khuôn viên cảnh quan bên ngoài.\n"
+                    "- Cảnh 15-16: Mặt tiền & kiến trúc mái, cột, hoa văn bên ngoài chính điện.\n"
+                    "- Cảnh 17-18: Bước vào BÊN TRONG chính điện, không gian thờ tự trang nghiêm & các ban thờ chính.\n"
+                    "- Cảnh 19-20: Các hạng mục phụ phía sau / bên cạnh (Động Sơn Trang, Giếng Tiên, nhà tổ, thế phong thủy).\n"
+                    "LUẬT SẮT: Đã bước vào BÊN TRONG chính điện (Cảnh 17+) thì TUYỆT ĐỐI CẤM quay ngược ra ngoài nói lại cổng tam quan hay sân ngoài!",
+                    [i for i in range(3, min(7, len(web_items)))],
+                ),
+                (
+                    "chunk_3",
+                    3,
+                    "HỒI 3/4 (CẢNH 21-30): LỄ HỘI, THỜI ĐIỂM ĐẸP, GIỜ MỞ CỬA, LỘ TRÌNH DI CHUYỂN & SẮM LỄ",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 21 ĐẾN CẢNH 30:\n"
+                    "- Cảnh 21-23: Lễ hội truyền thống hằng năm, thời điểm đi lễ đẹp nhất & giờ mở cửa/giá vé.\n"
+                    "- Cảnh 24-26: Hướng dẫn lộ trình di chuyển chi tiết (cao tốc, cầu, bến cảng, gửi xe).\n"
+                    "- Cảnh 27-30: Hướng dẫn sắm lễ đầy đủ theo từng mâm (lễ chay hương hoa ngũ quả, lễ mặn, lễ Sơn Trang, ban Công Đồng).\n"
+                    "TUYỆT ĐỐI KHÔNG miêu tả lại kiến trúc hay sự tích đã nói ở Hồi 1-2.",
+                    [i for i in range(7, min(10, len(web_items)))],
+                ),
+                (
+                    "chunk_4",
+                    4,
+                    "HỒI 4/4 (CẢNH 31-40): DÂNG HƯƠNG, VĂN KHẤN, LƯU Ý ỨNG XỬ, ĐIỂM LÂN CẬN & LỜI KẾT",
+                    "BẮT BUỘC ĐI ĐÚNG TRÌNH TỰ 1 CHIỀU TỪ CẢNH 31 ĐẾN CẢNH 40:\n"
+                    "- Cảnh 31-33: Trình tự dâng hương, đọc văn khấn & nghi thức xin nước/lộc (nếu có trong bài).\n"
+                    "- Cảnh 34-35: Lưu ý trang phục, ứng xử và kinh nghiệm thực tế tại nơi linh thiêng.\n"
+                    "- Cảnh 36-38: Gợi ý kết hợp tham quan các địa điểm lân cận có trong bài & đặc sản địa phương.\n"
+                    "- Cảnh 39-40: Đúc kết cảm xúc hành trình và lời chào kết ấm áp.\n"
+                    "TUYỆT ĐỐI KHÔNG lặp lại cách sắm lễ, đường đi hay kiến trúc đã nói ở Hồi 1-3.",
+                    [i for i in range(10, len(web_items))],
+                ),
+            ]
 
-        if not ckpt.get("script_v5"):
+        if not ckpt.get("script_v6"):
             for old_k in ("chunk_1", "chunk_2", "chunk_3", "chunk_4"):
                 ckpt.pop(old_k, None)
 
@@ -1540,8 +1681,8 @@ Trả về đúng JSON với 4 khóa: "short_location_name", "title", "descripti
         covered_points = []
         for ck_key, ck_idx, ck_title, ck_focus, allowed_web_list in chunk_specs:
             saved_scenes = ckpt.get(ck_key)
-            if ckpt.get("script_v5") and isinstance(saved_scenes, list) and len(saved_scenes) >= 8:
-                print(f"Resuming {ck_key} v5 ({len(saved_scenes)} scenes) from checkpoint!")
+            if ckpt.get("script_v6") and isinstance(saved_scenes, list) and len(saved_scenes) >= 8:
+                print(f"Resuming {channel.upper()} {ck_key} v6 ({len(saved_scenes)} scenes) from checkpoint!")
                 chunk_scenes = saved_scenes
             else:
                 avail_web = [i for i in allowed_web_list if i not in used_web_global]
@@ -1550,28 +1691,30 @@ Trả về đúng JSON với 4 khóa: "short_location_name", "title", "descripti
                 if covered_points:
                     prev_lines = "\n".join(covered_points[-30:])
                     prev_block = (
-                        "\nCÁC Ý ĐÃ TRÌNH BÀY Ở CÁC PHẦN TRƯỚC (TUYỆT ĐỐI CẤM LẶP LẠI Ý, THÔNG TIN HOẶC CÂU NÓI TƯƠNG TỰ):\n"
+                        "\nCÁC Ý ĐÃ TRÌNH BÀY Ở CÁC PHẦN TRƯỚC (TUYỆT ĐỐI CẤM LẶP LẠI Ý HOẶC QUAY NGƯỢC LẠI KHÔNG GIAN ĐÃ ĐI QUA):\n"
                         f"{prev_lines}\n"
                     )
                 prompt_ck = f"""{base}
 
-DANH SÁCH ẢNH GỐC BÀI WEB ĐƯỢC PHÉP CHỌN TRONG PHẦN NÀY (CHỈ ĐƯỢC CHỌN TRONG CÁC SỐ NÀY: [{avail_str}]):
+{persona_desc}
+
+DANH SÁCH ẢNH GỐC BÀI WEB ĐƯỢC PHÉP CHỌN TRONG PHẦN NÀY (CHỈ CHỌN KHI KHỚP ĐÚNG HẠNG MỤC TRONG TRÌNH TỰ: [{avail_str}]):
 {web_catalog}
 {prev_block}
-NHIỆM VỤ {ck_title} CHO PHÓNG SỰ VIDEO YOUTUBE HD TRÊN 5 PHÚT:
-1. Hãy viết ĐÚNG 10 PHÂN CẢNH ("scenes") nối tiếp mạch phóng sự logic, mỗi phân cảnh có lời bình ("narration") dài 19-23 từ (~7.5 giây/cảnh):
-   - Phạm vi nội dung BẮT BUỘC của 10 cảnh này: {ck_focus}
-   - QUY TẮC CHỐNG TRÙNG LẶP 100%: Mỗi cảnh trong 10 cảnh phải mang MỘT thông tin MỚI, nối tiếp mạch tự nhiên từ cảnh trước; tuyệt đối không nói đi nói lại cùng 1 ý, không giới thiệu lại tên/vị trí/sự tích đã nói ở các phần trước.
+NHIỆM VỤ {ck_title}:
+1. Hãy viết ĐÚNG 10 PHÂN CẢNH ("scenes") nối tiếp nhau theo MẠCH 1 CHIỀU TUYỆT ĐỐI, mỗi phân cảnh có lời bình ("narration") dài 19-23 từ (~7.5 giây/cảnh):
+{ck_focus}
+   - QUY TẮC MẠCH LẠC & CHỐNG TRÙNG LẶP 100%: Mỗi cảnh mang MỘT ý mới nối tiếp mượt mà từ cảnh liền trước theo đúng trình tự trên; tuyệt đối không nhảy cóc ngược không gian (VD: đang ở bên trong ban thờ lại nhảy ra cổng tam quan) và không lặp lại ý cũ.
 2. {photo_rules}
-   - Khi nói về địa điểm tham quan lân cận (VD: Đền Cửa Ông, Chùa Cái Bầu, Bãi Dài Vân Đồn...) hoặc lễ vật (mâm lễ chay hoa tươi ngũ quả, mâm lễ Sơn Trang, mâm lễ xôi gà) -> ghi ĐÚNG tên địa điểm lân cận / mâm lễ đó làm `"search_query_vi"`.
+   - Khi nói về địa điểm tham quan lân cận hoặc mâm lễ vật -> ghi ĐÚNG tên địa điểm lân cận / mâm lễ đó làm `"search_query_vi"`.
 
 Trả về đúng JSON với 1 khóa duy nhất:
-- "scenes": mảng ĐÚNG 10 object [{{"web_image_index": số_nguyên_hoặc_-1, "search_query_vi": "Cụm từ khóa tìm ảnh thật 5-10 từ khớp câu nói", "caption": "Dòng tiêu đề phụ đề 5-10 từ", "narration": "Đoạn lời bình 19-23 từ của biên tập viên"}}]"""
-                ck_res = call_gemini_json(prompt_ck, key_offset=ck_idx)
+- "scenes": mảng ĐÚNG 10 object [{{"web_image_index": số_nguyên_hoặc_-1, "search_query_vi": "Cụm từ khóa tìm ảnh thật 5-10 từ khớp câu nói", "caption": "Dòng tiêu đề phụ đề 5-9 từ", "narration": "Đoạn lời bình 19-23 từ"}}]"""
+                ck_res = call_gemini_json(prompt_ck, key_offset=key_seed + ck_idx)
                 raw_list = ck_res.get("scenes") if isinstance(ck_res, dict) else (ck_res if isinstance(ck_res, list) else [])
                 chunk_scenes = [s for s in (raw_list or []) if isinstance(s, dict) and str(s.get("narration", "")).strip()]
                 ckpt[ck_key] = chunk_scenes
-                update_status_json(article["url"], "yt_checkpoint", ckpt)
+                update_status_json(article["url"], ckpt_field, ckpt)
 
             for s in chunk_scenes:
                 nt = str(s.get("narration", "")).strip()
@@ -1588,24 +1731,25 @@ Trả về đúng JSON với 1 khóa duy nhất:
                         used_web_global.add(w_idx)
             all_chunks_scenes.append(chunk_scenes)
 
-        if not ckpt.get("script_v5"):
-            ckpt["script_v5"] = True
-            update_status_json(article["url"], "yt_checkpoint", ckpt)
+        if not ckpt.get("script_v6"):
+            ckpt["script_v6"] = True
+            update_status_json(article["url"], ckpt_field, ckpt)
 
-        scenes_ch1 = (all_chunks_scenes[0] if len(all_chunks_scenes) > 0 else []) + (all_chunks_scenes[1] if len(all_chunks_scenes) > 1 else [])
-        scenes_ch2 = (all_chunks_scenes[2] if len(all_chunks_scenes) > 2 else []) + (all_chunks_scenes[3] if len(all_chunks_scenes) > 3 else [])
+        mid_c = max(1, len(all_chunks_scenes) // 2)
+        scenes_ch1 = [s for grp in all_chunks_scenes[:mid_c] for s in grp]
+        scenes_ch2 = [s for grp in all_chunks_scenes[mid_c:] for s in grp]
         all_scenes = scenes_ch1 + scenes_ch2
 
-        res_yt = dict(seo_meta)
-        res_yt["scenes"] = all_scenes
-        res_yt["scenes_ch1"] = scenes_ch1
-        res_yt["scenes_ch2"] = scenes_ch2
-        res_yt["chunks_scenes"] = all_chunks_scenes
-        res_yt["chapter1_speech"] = "\n\n".join(str(s.get("narration", "")).strip() for s in scenes_ch1) or f"Cùng khám phá {article['h1']}."
-        res_yt["chapter2_speech"] = "\n\n".join(str(s.get("narration", "")).strip() for s in scenes_ch2)
-        res_yt["speech_script"] = (res_yt["chapter1_speech"] + "\n\n" + res_yt["chapter2_speech"]).strip()
-        print(f"Generated 4-Chunk YouTube Script: Chapter 1 ({len(scenes_ch1)} scenes) + Chapter 2 ({len(scenes_ch2)} scenes) = {len(all_scenes)} total scenes!")
-        return res_yt
+        res_vid = dict(seo_meta)
+        res_vid["scenes"] = all_scenes
+        res_vid["scenes_ch1"] = scenes_ch1
+        res_vid["scenes_ch2"] = scenes_ch2
+        res_vid["chunks_scenes"] = all_chunks_scenes
+        res_vid["chapter1_speech"] = " ".join(str(s.get("narration", "")).strip() for s in scenes_ch1) or f"Cùng khám phá {article['h1']}."
+        res_vid["chapter2_speech"] = " ".join(str(s.get("narration", "")).strip() for s in scenes_ch2)
+        res_vid["speech_script"] = (res_vid["chapter1_speech"] + " " + res_vid["chapter2_speech"]).strip()
+        print(f"Generated Strict-Chronology {channel.upper()} Script ({len(all_chunks_scenes)} acts, {len(all_scenes)} total scenes)!")
+        return res_vid
 
     if channel == "bluesky":
         prompt = f"""{base}
@@ -2796,13 +2940,14 @@ def build_hd_video_from_images(
     short_loc: str = "Du lịch Việt Nam",
     max_scenes: int = 16,
     web_image_items: list[dict] | None = None,
+    forced_theme_id: int | None = None,
 ):
-    """Build a crisp 1280x720 HD video with 1 of 5 rotating editorial design themes, Whisper-synced durations, and strict voice-matched photos."""
+    """Build a crisp 1280x720 HD video with 1 of 5 compact full-screen design themes, Whisper-synced durations, and strict voice-matched photos."""
     import io
     from PIL import Image
 
-    # Randomly pick 1 of 5 distinct design themes for this video so every video looks fresh and bespoke!
-    theme_id = random.randint(0, 4)
+    # Pick distinct design theme per video/platform so every video looks fresh and bespoke!
+    theme_id = (int(forced_theme_id) % 5) if forced_theme_id is not None else random.randint(0, 4)
     print(f"Selected Video Design Theme #{theme_id}: {VIDEO_THEME_NAMES[theme_id]}")
 
     headers = {
@@ -3349,6 +3494,114 @@ def get_or_build_hd_video(article: dict, slug: str, now_str: str) -> tuple[Path,
     return mp4_path, mp4_release_url, duration, short_loc, master_data
 
 
+def render_platform_long_video(
+    platform: str,
+    article: dict,
+    slug: str,
+    now_str: str,
+    file_tag: str,
+    key_offset: int = 1,
+) -> tuple[Path, str, float, dict]:
+    """Generate a dedicated, unique-script, strict-chronology HD video for a specific platform (5 min for YT/DM/Archive; 2.5 min for Bluesky)."""
+    article_url = article["url"]
+    ckpt_field_map = {
+        "youtube": "yt_checkpoint",
+        "dailymotion": "dm_checkpoint",
+        "archive": "ia_checkpoint",
+        "bluesky_video": "bs_checkpoint",
+    }
+    theme_offset_map = {"youtube": 0, "dailymotion": 1, "archive": 2, "bluesky_video": 3}
+    ckpt_field = ckpt_field_map[platform]
+
+    vid_data = generate_channel_script(platform, article)
+    short_loc = safe_str(vid_data.get("short_location_name")) or re.split(r"[:|–—?-]", article["h1"])[0].strip()
+
+    mp3_path = WORK_DIR / f"{slug}-{file_tag}.mp3"
+    ckpt = (read_status_json().get(article_url) or {}).get(ckpt_field) or {}
+    duration = 0.0
+    saved_durs = ckpt.get("scene_durations_v6")
+    all_scenes_list = vid_data.get("scenes") or []
+
+    if (
+        ckpt.get("uniform_bgm_v6")
+        and ckpt.get("voice_mp3_url")
+        and ckpt.get("voice_duration_sec")
+        and isinstance(saved_durs, list)
+        and len(saved_durs) == len(all_scenes_list)
+    ):
+        try:
+            vr = requests.get(ckpt["voice_mp3_url"], timeout=45)
+            if vr.status_code == 200 and len(vr.content) > 50000:
+                mp3_path.write_bytes(vr.content)
+                duration = float(ckpt["voice_duration_sec"])
+                for sc_obj, d_val in zip(all_scenes_list, saved_durs):
+                    if isinstance(sc_obj, dict):
+                        sc_obj["exact_duration_sec"] = float(d_val)
+                print(f"Resumed {platform.upper()} Voice MP3 + Exact Whisper Durations from checkpoint ({duration:.1f}s): {ckpt['voice_mp3_url']}")
+        except Exception:
+            duration = 0.0
+
+    if duration <= 0.0:
+        style_dir = (
+            "Hãy đọc đoạn podcast du lịch sau bằng giọng nữ tiếng Việt tự nhiên, ngọt ngào, ấm áp, nhịp độ vừa phải, có nhấn nhá truyền cảm và ngắt nghỉ sâu lắng như biên tập viên chương trình du lịch trên truyền hình:"
+        )
+        chunks_scenes = vid_data.get("chunks_scenes") or []
+        bgm_seed = f"{article['h1']}::{platform}"
+        if chunks_scenes:
+            duration = call_gemini_tts_four_chunks_to_mp3(
+                chunks_scenes,
+                style_dir,
+                mp3_path,
+                key_offset=key_offset,
+                bgm_hint=bgm_seed,
+            )
+        else:
+            ch1_speech = safe_str(vid_data.get("chapter1_speech") or vid_data.get("speech_script"), " ")
+            ch2_speech = safe_str(vid_data.get("chapter2_speech"), " ")
+            duration = call_gemini_tts_two_chapters_to_mp3(
+                ch1_speech,
+                ch2_speech,
+                style_dir,
+                mp3_path,
+                key_offset=key_offset,
+                scenes_ch1=vid_data.get("scenes_ch1"),
+                scenes_ch2=vid_data.get("scenes_ch2"),
+                bgm_hint=bgm_seed,
+            )
+        print(f"Generated Dedicated {platform.upper()} Voice MP3 (Health-Guarded Locked Model + Whisper Sync + Real Studio BGM): {mp3_path.name} ({duration:.1f}s)")
+        voice_rel_url, _ = upload_mp3_to_github_release(mp3_path)
+        ckpt["voice_mp3_url"] = voice_rel_url
+        ckpt["voice_duration_sec"] = round(duration, 1)
+        ckpt["uniform_bgm_v6"] = True
+        ckpt["scene_durations_v6"] = [float(sc.get("exact_duration_sec", 7.5)) for sc in all_scenes_list if isinstance(sc, dict)]
+        update_status_json(article_url, ckpt_field, ckpt)
+
+    # Pick a distinct theme per platform for the same article
+    base_theme = int(hashlib.md5(article_url.encode("utf-8")).hexdigest()[:6], 16) % 5
+    plat_theme = (base_theme + theme_offset_map.get(platform, 0)) % 5
+    max_sc = 22 if platform == "bluesky_video" else 44
+
+    mp4_path = WORK_DIR / f"{slug}-{file_tag}.mp4"
+    build_hd_video_from_images(
+        article.get("web_images") or article["images"],
+        mp3_path,
+        duration,
+        mp4_path,
+        vid_data.get("scenes"),
+        short_loc,
+        max_scenes=max_sc,
+        web_image_items=article.get("web_image_items"),
+        forced_theme_id=plat_theme,
+    )
+    print(f"Built Dedicated {platform.upper()} HD MP4 ({len(all_scenes_list)} scenes): {mp4_path.name} ({mp4_path.stat().st_size / 1024 / 1024:.2f} MB)")
+    mp4_url, _ = upload_mp3_to_github_release(mp4_path)
+    ckpt["mp4_url_v6"] = mp4_url
+    ckpt["mp4_duration_v6"] = round(duration, 1)
+    ckpt["rendered_at"] = now_str
+    update_status_json(article_url, ckpt_field, ckpt)
+    return mp4_path, mp4_url, duration, vid_data
+
+
 def main():
     channel_arg = os.environ.get("INPUT_CHANNEL", "all").strip().lower()
     article_url = os.environ.get("INPUT_ARTICLE_URL", "").strip()
@@ -3360,7 +3613,11 @@ def main():
 
     ensure_cover_images()
     print(f"Scraping article: {article_url}")
-    article = scrape_article(article_url, h1_override, skip_pre_bing=(channel_arg in ("youtube", "preview")))
+    article = scrape_article(
+        article_url,
+        h1_override,
+        skip_pre_bing=(channel_arg in ("youtube", "preview", "dailymotion", "archive", "bluesky", "prerender")),
+    )
     slug = to_seo_slug(article["h1"])
     print(f"Article H1: {article['h1']} | Images found: {len(article['images'])}")
 
@@ -3371,8 +3628,10 @@ def main():
         print(f"\n=== Processing channel: {ch.upper()} ===")
 
         if ch == "prerender":
-            mp4_path, mp4_release_url, duration, short_loc, _ = get_or_build_hd_video(article, slug, now_str)
-            print(f"Pre-rendered & cached 2-Min HD Video MP4 for today's schedule: {mp4_release_url} ({duration:.1f}s)")
+            mp4_path, mp4_release_url, duration, _ = render_platform_long_video(
+                "dailymotion", article, slug, now_str, file_tag="dailymotion-5min", key_offset=2
+            )
+            print(f"Pre-rendered & cached 5-Min Dailymotion HD Video MP4: {mp4_release_url} ({duration:.1f}s)")
 
         elif ch in ("spotify", "castbox"):
             script_data = generate_channel_script(ch, article)
@@ -3412,18 +3671,19 @@ def main():
             })
 
         elif ch == "dailymotion":
-            mp4_path, mp4_release_url, duration, short_loc, master_data = get_or_build_hd_video(article, slug, now_str)
-            script_data = master_data if master_data.get("title") else generate_channel_script("dailymotion", article)
+            mp4_path, mp4_release_url, duration, script_data = render_platform_long_video(
+                "dailymotion", article, slug, now_str, file_tag="dailymotion-5min", key_offset=2
+            )
             ep_title = safe_str(script_data.get("title")) or article["h1"]
-            desc = safe_str(script_data.get("description"), "\n\n")
-            short_loc = safe_str(script_data.get("short_location_name")) or short_loc
+            desc = safe_str(script_data.get("description"), "\n\n") or article["content"][:2200]
+            short_loc = safe_str(script_data.get("short_location_name")) or re.split(r"[:|–—?-]", article["h1"])[0].strip()
             dm_tags = safe_str(script_data.get("tags")) or "du lich viet nam, du lich checkin"
 
             dm_url = ""
             dm_note = "ok"
             try:
                 dm_url = upload_to_dailymotion(mp4_path, ep_title, desc, dm_tags, article_url, short_loc)
-                print(f"Published Dailymotion Video: {dm_url}")
+                print(f"Published Dailymotion 5-Min Unique-Script Video: {dm_url}")
             except Exception as dm_err:
                 dm_note = str(dm_err)
                 print(f"Dailymotion API warning (MP4 still saved!): {dm_note}")
@@ -3438,81 +3698,15 @@ def main():
 
         elif ch in ("youtube", "preview"):
             is_preview = (ch == "preview")
-            yt_data = generate_channel_script("youtube", article)
+            file_tag = "preview-5min" if is_preview else "youtube-5min"
+            yt_mp4_path, yt_mp4_url, yt_duration, yt_data = render_platform_long_video(
+                "youtube", article, slug, now_str, file_tag=file_tag, key_offset=1
+            )
             yt_title = (safe_str(yt_data.get("title")) or article["h1"])[:98]
             yt_short_loc = safe_str(yt_data.get("short_location_name")) or re.split(r"[:|–—?-]", article["h1"])[0].strip()
             yt_raw_desc = safe_str(yt_data.get("description"), "\n\n") or article["content"][:2200]
             yt_full_desc = enforce_varied_bare_link_plain(yt_raw_desc, article_url, yt_short_loc, max_chars=4600)
             yt_tags = safe_str(yt_data.get("tags")) or f"du lịch checkin, {yt_short_loc}, du lịch việt nam"
-
-            # Build dedicated ~5 minute (4 safe uniform chunks, 40 scenes) HD video with Health-Guarded Locked TTS + Loudness Match + Real Studio BGM + Whisper Sync
-            file_tag = "preview-5min" if is_preview else "youtube-5min"
-            yt_mp3_path = WORK_DIR / f"{slug}-{file_tag}.mp3"
-            ckpt = (read_status_json().get(article_url) or {}).get("yt_checkpoint") or {}
-            yt_duration = 0.0
-            saved_durs = ckpt.get("scene_durations_v5")
-            all_scenes_list = yt_data.get("scenes") or []
-
-            if ckpt.get("uniform_bgm_v5") and ckpt.get("voice_mp3_url") and ckpt.get("voice_duration_sec") and isinstance(saved_durs, list) and len(saved_durs) == len(all_scenes_list):
-                try:
-                    vr = requests.get(ckpt["voice_mp3_url"], timeout=45)
-                    if vr.status_code == 200 and len(vr.content) > 50000:
-                        yt_mp3_path.write_bytes(vr.content)
-                        yt_duration = float(ckpt["voice_duration_sec"])
-                        for sc_obj, d_val in zip(all_scenes_list, saved_durs):
-                            if isinstance(sc_obj, dict):
-                                sc_obj["exact_duration_sec"] = float(d_val)
-                        print(f"Resumed 5-Min Uniform Voice MP3 + Exact Whisper Scene Durations from checkpoint ({yt_duration:.1f}s): {ckpt['voice_mp3_url']}")
-                except Exception:
-                    yt_duration = 0.0
-
-            if yt_duration <= 0.0:
-                style_dir = (
-                    "Hãy đọc đoạn podcast du lịch sau bằng giọng nữ tiếng Việt tự nhiên, ngọt ngào, ấm áp, nhịp độ vừa phải, có nhấn nhá truyền cảm và ngắt nghỉ sâu lắng như biên tập viên chương trình du lịch trên truyền hình:"
-                )
-                chunks_scenes = yt_data.get("chunks_scenes") or []
-                if chunks_scenes:
-                    yt_duration = call_gemini_tts_four_chunks_to_mp3(
-                        chunks_scenes,
-                        style_dir,
-                        yt_mp3_path,
-                        key_offset=1,
-                        bgm_hint=article["h1"],
-                    )
-                else:
-                    ch1_speech = safe_str(yt_data.get("chapter1_speech") or yt_data.get("speech_script"), "\n\n")
-                    ch2_speech = safe_str(yt_data.get("chapter2_speech"), "\n\n")
-                    yt_duration = call_gemini_tts_two_chapters_to_mp3(
-                        ch1_speech,
-                        ch2_speech,
-                        style_dir,
-                        yt_mp3_path,
-                        key_offset=3,
-                        scenes_ch1=yt_data.get("scenes_ch1"),
-                        scenes_ch2=yt_data.get("scenes_ch2"),
-                        bgm_hint=article["h1"],
-                    )
-                print(f"Generated Dedicated 5-Min Uniform Voice MP3 (4-Chunk Health-Guarded Locked Model + Whisper Sync + Real Studio BGM): {yt_mp3_path.name} ({yt_duration:.1f}s)")
-                voice_rel_url, _ = upload_mp3_to_github_release(yt_mp3_path)
-                ckpt["voice_mp3_url"] = voice_rel_url
-                ckpt["voice_duration_sec"] = round(yt_duration, 1)
-                ckpt["uniform_bgm_v5"] = True
-                ckpt["scene_durations_v5"] = [float(sc.get("exact_duration_sec", 7.5)) for sc in all_scenes_list if isinstance(sc, dict)]
-                update_status_json(article_url, "yt_checkpoint", ckpt)
-
-            yt_mp4_path = WORK_DIR / f"{slug}-{file_tag}.mp4"
-            build_hd_video_from_images(
-                article.get("web_images") or article["images"],
-                yt_mp3_path,
-                yt_duration,
-                yt_mp4_path,
-                yt_data.get("scenes"),
-                yt_short_loc,
-                max_scenes=44,
-                web_image_items=article.get("web_image_items"),
-            )
-            print(f"Built Dedicated 42-Scene Real-Photo HD MP4: {yt_mp4_path.name} ({yt_mp4_path.stat().st_size / 1024 / 1024:.2f} MB)")
-            yt_mp4_url, _ = upload_mp3_to_github_release(yt_mp4_path)
 
             if is_preview:
                 print(f"=== PREVIEW VIDEO READY (NOT POSTED TO YOUTUBE) ===\nDirect MP4 URL: {yt_mp4_url}")
@@ -3542,16 +3736,17 @@ def main():
                 })
 
         elif ch == "bluesky":
-            mp4_path, mp4_release_url, duration, short_loc, _ = get_or_build_hd_video(article, slug, now_str)
-            bs_data = generate_channel_script("bluesky", article)
+            mp4_path, mp4_release_url, duration, bs_data = render_platform_long_video(
+                "bluesky_video", article, slug, now_str, file_tag="bluesky-2m30", key_offset=4
+            )
             bs_title = safe_str(bs_data.get("title")) or article["h1"]
-            bs_short_loc = safe_str(bs_data.get("short_location_name")) or short_loc
+            bs_short_loc = safe_str(bs_data.get("short_location_name")) or re.split(r"[:|–—?-]", article["h1"])[0].strip()
             bs_text = safe_str(bs_data.get("description"), " ") or f"Khám phá thực tế {bs_short_loc} cùng Du Lịch Checkin."
             bs_url = ""
             bs_note = "ok"
             try:
                 bs_url = upload_to_bluesky(mp4_path, bs_title, bs_text, article_url, bs_short_loc, article["images"])
-                print(f"Published Bluesky Video Post: {bs_url}")
+                print(f"Published Bluesky Unique-Script Video Post: {bs_url}")
             except Exception as b_err:
                 bs_note = str(b_err)
                 print(f"Bluesky error: {bs_note}")
@@ -3565,17 +3760,18 @@ def main():
             })
 
         elif ch == "archive":
-            mp4_path, mp4_release_url, duration, short_loc, _ = get_or_build_hd_video(article, slug, now_str)
-            ia_data = generate_channel_script("archive", article)
+            mp4_path, mp4_release_url, duration, ia_data = render_platform_long_video(
+                "archive", article, slug, now_str, file_tag="archive-5min", key_offset=3
+            )
             ia_title = safe_str(ia_data.get("title")) or article["h1"]
-            ia_short_loc = safe_str(ia_data.get("short_location_name")) or short_loc
+            ia_short_loc = safe_str(ia_data.get("short_location_name")) or re.split(r"[:|–—?-]", article["h1"])[0].strip()
             ia_desc = safe_str(ia_data.get("description"), "\n\n") or f"<p>{article['content'][:2200]}</p>"
             ia_tags = safe_str(ia_data.get("tags")) or f"Du Lịch Checkin, {ia_short_loc}, Du lịch Việt Nam"
             ia_url = ""
             ia_note = "ok"
             try:
                 ia_url = upload_to_archive_org(mp4_path, ia_title, ia_desc, ia_tags, article_url, ia_short_loc, slug)
-                print(f"Published Archive.org Video & HTML SEO Article: {ia_url}")
+                print(f"Published Archive.org 5-Min Unique-Script Video & HTML SEO Article: {ia_url}")
             except Exception as ia_err:
                 ia_note = str(ia_err)
                 print(f"Archive.org error: {ia_note}")
