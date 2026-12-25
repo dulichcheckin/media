@@ -4754,7 +4754,7 @@
       ],
       "mp4_url_v6": "https://github.com/dulichcheckin/media/releases/download/audio-files/thang-long-tu-tran-4-ngoi-den-linh-thieng-va-kinh-nghiem-di-le-dailymotion-5min.mp4",
       "mp4_duration_v6": 297.4,
-      "rendered_at": "25/12/2026 09:33"
+      "rendered_at": "25/12/2026 09:53"
     },
     "podcast_checkpoint": {
       "sp_part1": {
@@ -5100,6 +5100,14 @@
       "feed_url": "https://dulichcheckin.github.io/media/castbox.xml",
       "duration_sec": 236.6,
       "published_at": "24/12/2026 12:23"
+    },
+    "dailymotion": {
+      "title": "Hành trình đi lễ Thăng Long tứ trấn và kinh nghiệm tham quan 4 đền thiêng",
+      "mp4_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/thang-long-tu-tran-4-ngoi-den-linh-thieng-va-kinh-nghiem-di-le-dailymotion-5min.mp4",
+      "video_url": "https://www.dailymotion.com/video/xc84jky",
+      "dm_status": "ok",
+      "duration_sec": 297.4,
+      "published_at": "25/12/2026 09:53"
     }
   }
 }
