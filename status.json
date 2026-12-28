@@ -4103,6 +4103,311 @@
       "duration_sec": 315.7,
       "ready_for_yt": true,
       "published_at": "14/12/2026 00:10"
+    },
+    "dm_checkpoint": {
+      "seo_meta": {
+        "short_location_name": "Chùa Đậu Thường Tín Hà Nội",
+        "title": "Khám phá Chùa Đậu Thường Tín và bí ẩn nhục thân hai vị thiền sư",
+        "description": "Chùa Đậu tọa lạc tại thôn Gia Phúc, xã Nguyễn Trãi, huyện Thường Tín, thành phố Hà Nội. Ngôi cổ tự này còn có tên chữ là Thành Đạo Tự hay Pháp Vũ Tự, vốn nổi tiếng với bề dày lịch sử gần 2.000 năm. Theo các thư tịch cổ và truyền thuyết, chùa được khởi dựng từ thời Thái thú Sĩ Nhiếp vào thế kỷ thứ 3 sau khi ông phát hiện ra thế đất linh thiêng hình đóa hoa sen nở rộ. Trải qua nhiều triều đại từ Lý, Trần đến Lê Trung Hưng, chùa Đậu luôn giữ vị trí quan trọng trong đời sống tâm linh và từng được phong tặng danh hiệu đệ nhất danh lam vào thế kỷ 17 dưới thời vua Lê Thần Tông.\n\nKiến trúc của chùa Đậu mang đậm dấu ấn nghệ thuật thời Lê với bố cục nội công ngoại quốc bề thế. Điểm nhấn đầu tiên là cổng Tam Quan hai tầng tám mái lợp ngói vảy cá, tiếp đến là hồ sen rộng lớn có tượng Phật Di Lặc an nhiên tọa lạc. Bên trong chính điện, du khách sẽ được chiêm ngưỡng những tuyệt tác điêu khắc gỗ tinh xảo trên hệ thống cột lim và xà gồ. Đặc biệt, chùa còn lưu giữ đôi rồng đá thời Trần hơn 500 tuổi, cuốn sách đồng cổ nhất Việt Nam ghi chép lịch sử khởi dựng và hệ thống khánh đồng, chuông đồng quý hiếm đúc từ thời Tây Sơn và nhà Lê.\n\nGiá trị đặc biệt nhất khiến chùa Đậu vang danh khắp thế giới chính là hai pho tượng nhục thân bất hoại của thiền sư Vũ Khắc Minh và Vũ Khắc Trường. Đây là hai vị trụ trì đã đắc đạo vào thế kỷ 17, để lại xá lợi toàn thân trong tư thế ngồi thiền kiết già mà không cần đến bất kỳ kỹ thuật ướp xác hay hóa chất bảo quản nào. Các kết quả chụp X-quang hiện đại cho thấy xương cốt và nội tạng của hai vị thiền sư vẫn còn nguyên vẹn bên trong lớp bọc bằng sơn ta và giấy bản. Hiện nay, hai bảo vật quốc gia này được thờ tự trang nghiêm trong tủ kính chuyên dụng tại gian Nhà Tổ phía sau chùa.\n\nLễ hội chùa Đậu diễn ra từ mùng 8 đến mùng 10 tháng Giêng âm lịch với nghi thức rước kiệu xoay độc đáo của người dân địa phương. Khi đến chiêm bái, du khách nên chuẩn bị lễ chay, ăn mặc kín đáo và giữ không gian yên tĩnh tại khu vực thờ tự nhục thân. Đối với các sĩ tử, việc dâng bút viết và sổ tay tại chùa để cầu may mắn trong thi cử là một nét đẹp văn hóa lâu đời. Nếu có thời gian, bạn có thể kết hợp tham quan làng nghề thêu ren Quất Động hoặc đền thờ Nguyễn Trãi nằm gần đó để hoàn thiện hành trình khám phá vùng đất Thường Tín đầy ý nghĩa.",
+        "tags": "chùa đậu thường tín, nhục thân bất hoại, chùa đậu hà nội, di tích lịch sử quốc gia, kinh nghiệm đi chùa đậu, kiến trúc chùa đậu, bảo vật quốc gia"
+      },
+      "chunk_1": [
+        {
+          "web_image_index": 4,
+          "search_query_vi": "Toàn cảnh chùa Đậu Thường Tín nhìn từ trên cao",
+          "caption": "Hành trình khám phá chùa Đậu Thường Tín",
+          "narration": "Chào các bạn, hôm nay mình ghé thăm chùa Đậu, ngôi cổ tự linh thiêng hai ngàn năm tuổi tại huyện Thường Tín."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Bản đồ đường đi tới chùa Đậu Thường Tín Hà Nội",
+          "caption": "Vị trí ngôi cổ tự phía nam thủ đô",
+          "narration": "Chùa nằm tại thôn Gia Phúc, xã Nguyễn Trãi, cách trung tâm Hà Nội khoảng hai mươi lăm cây số về phía nam."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Cổng chùa Đậu Thường Tín mở cửa đón khách",
+          "caption": "Giờ mở cửa và thông tin vé tham quan",
+          "narration": "Bạn có thể vãn cảnh từ sáu giờ sáng tới sáu giờ tối, ngôi chùa luôn mở cửa miễn phí đón du khách."
+        },
+        {
+          "web_image_index": 10,
+          "search_query_vi": "Không khí lễ hội chùa Đậu rước kiệu náo nhiệt",
+          "caption": "Thời điểm lý tưởng nhất để ghé thăm chùa",
+          "narration": "Thời điểm đẹp nhất là từ mùng tám tới mùng mười tháng giêng để hòa mình vào không khí lễ hội rước kiệu."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Cung đường xe máy đi huyện Thường Tín Hà Nội",
+          "caption": "Kinh nghiệm di chuyển tự túc dễ dàng",
+          "narration": "Đường đi rất thẳng và dễ tìm, mình thường chạy xe máy từ nội thành mất chưa đầy một tiếng là tới nơi."
+        },
+        {
+          "web_image_index": 11,
+          "search_query_vi": "Gian nhà cổ mái ngói rêu phong chùa Đậu",
+          "caption": "Ấn tượng đầu tiên khi vừa đặt chân tới",
+          "narration": "Vừa dừng xe ở bãi, mình đã cảm nhận được sự tĩnh lặng của vùng quê ngoại thành với không gian xanh mát."
+        },
+        {
+          "web_image_index": 2,
+          "search_query_vi": "Tượng Phật Di Lặc trắng đài sen giữa hồ",
+          "caption": "Tượng Phật Di Lặc an nhiên giữa hồ sen",
+          "narration": "Phía trước cổng chùa là hồ sen rộng lớn, nơi đặt tượng Phật Di Lặc trắng muốt đang mỉm cười giữa đài sen."
+        },
+        {
+          "web_image_index": 0,
+          "search_query_vi": "Ngôi bảo tháp nhiều tầng giữa hồ sen chùa Đậu",
+          "caption": "Khung cảnh thanh tịnh bên hồ nước rộng",
+          "narration": "Cạnh hồ sen còn có ngôi bảo tháp nhiều tầng soi bóng xuống nước, tạo nên khung cảnh thanh tịnh và an lạc."
+        },
+        {
+          "web_image_index": 6,
+          "search_query_vi": "Đại đức Thích Quang Minh chia sẻ lịch sử chùa",
+          "caption": "Ngôi chùa cổ mệnh danh đệ nhất danh lam",
+          "narration": "Chùa Đậu có lịch sử gần hai ngàn năm, vốn được mệnh danh là đệ nhất danh lam từ thế kỷ mười bảy."
+        },
+        {
+          "web_image_index": 7,
+          "search_query_vi": "Bia đá cổ lưu giữ tư liệu lịch sử chùa Đậu",
+          "caption": "Những giá trị tâm linh và lịch sử đặc biệt",
+          "narration": "Nơi đây đặc biệt thu hút bởi bí ẩn về hai pho tượng nhục thân bất hoại và những di vật thời cổ."
+        }
+      ],
+      "chunk_2": [
+        {
+          "web_image_index": 3,
+          "search_query_vi": "Cổng Tam Quan cổ kính chùa Đậu Thường Tín Hà Nội",
+          "caption": "Cổng Tam Quan cổ kính chùa Đậu",
+          "narration": "Nhìn từ xa, cổng Tam Quan hai tầng tám mái hiện ra cổ kính với lớp ngói vảy cá đỏ nhuốm màu thời gian rất đẹp."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Cận cảnh mái ngói vảy cá và đầu đao cong vút cổng Tam Quan chùa Đậu",
+          "caption": "Kiến trúc đầu đao uốn cong tinh tế",
+          "narration": "Mình ấn tượng nhất là các đầu đao uốn cong vút lên trời xanh, mang đậm nét kiến trúc đặc trưng của thời nhà Lý xưa."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Khoảng sân gạch rộng rãi bên trong cổng Tam Quan chùa Đậu Thường Tín",
+          "caption": "Khoảng sân gạch rộng rãi tĩnh lặng",
+          "narration": "Bước qua cổng phụ, mình đi vào khoảng sân gạch rộng thênh thang, cảm giác như đang lạc bước về một vùng quê yên bình nhất."
+        },
+        {
+          "web_image_index": 12,
+          "search_query_vi": "Dãy hành lang với các pho tượng Phật trắng chùa Đậu",
+          "caption": "Dãy hành lang với các pho tượng Phật trắng",
+          "narration": "Dọc hai bên hành lang là những hàng cột gỗ lim vững chãi và dãy tượng Phật trắng uy nghi được sắp xếp rất trang trọng."
+        },
+        {
+          "web_image_index": 5,
+          "search_query_vi": "Đôi rồng đá thời Trần tại chùa Đậu Thường Tín",
+          "caption": "Đôi rồng đá thời Trần tại chùa Đậu",
+          "narration": "Trước hiên nhà Tiền đường, mình bắt gặp đôi rồng đá thời Trần uốn lượn uy dũng, minh chứng cho lịch sử thăng trầm của chùa."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Chi tiết chạm khắc gỗ tinh xảo trên kiến trúc chùa Đậu Thường Tín",
+          "caption": "Nghệ thuật chạm khắc gỗ tinh xảo",
+          "narration": "Hệ thống xà gồ và bẩy hiên được chạm khắc tinh xảo hình rồng phượng, lân hoa, thể hiện bàn tay tài hoa của nghệ nhân xưa."
+        },
+        {
+          "web_image_index": 1,
+          "search_query_vi": "Không gian thờ tự uy nghi bên trong Chính điện chùa Đậu",
+          "caption": "Không gian thờ tự uy nghi bên trong Chính điện",
+          "narration": "Bước vào bên trong, không gian bỗng trở nên thâm nghiêm với mùi trầm hương thoang thoảng và những bức tượng Phật dát vàng lộng lẫy."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Ban thờ Bồ Tát Pháp Vũ bên trong chính điện chùa Đậu",
+          "caption": "Nơi thờ tự Bồ Tát Pháp Vũ linh thiêng",
+          "narration": "Tại đây thờ Bồ Tát Pháp Vũ, vị thần cai quản mưa, nên người dân địa phương còn thường gọi nơi này là chùa Bà Đậu."
+        },
+        {
+          "web_image_index": 8,
+          "search_query_vi": "Nhục thân thiền sư Vũ Khắc Minh tại Nhà Tổ chùa Đậu",
+          "caption": "Nhục thân thiền sư Vũ Khắc Minh tại Nhà Tổ",
+          "narration": "Di chuyển ra phía sau là gian Nhà Tổ, nơi lưu giữ nhục thân bất hoại của thiền sư Vũ Khắc Minh trong lồng kính kín."
+        },
+        {
+          "web_image_index": 9,
+          "search_query_vi": "Nhục thân thiền sư Vũ Khắc Trường bất diệt chùa Đậu",
+          "caption": "Nhục thân thiền sư Vũ Khắc Trường bất diệt",
+          "narration": "Ngay cạnh đó là xá lợi của thiền sư Vũ Khắc Trường, một điều kỳ diệu về tâm linh mà khoa học vẫn luôn kinh ngạc."
+        }
+      ],
+      "chunk_3": [
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Mâm lễ chay hoa quả tươi trầu cau dâng chùa Đậu",
+          "caption": "Chuẩn bị mâm lễ chay dâng Phật",
+          "narration": "Khi sắm lễ, bạn nên chuẩn bị các món chay như hoa tươi, quả chín và trầu cau để dâng lên ban thờ Phật trang trọng."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Biển hướng dẫn sắm lễ chay tại cổng chùa",
+          "caption": "Tuyệt đối không mang lễ mặn vào chùa",
+          "narration": "Lưu ý quan trọng là chùa Đậu không nhận lễ mặn, vì vậy bạn tuyệt đối đừng mang thịt hay giò chả vào bên trong."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Sổ và bút đặt trên mâm lễ cầu thi cử",
+          "caption": "Sắm lễ cầu may cho các sĩ tử",
+          "narration": "Với các bạn học sinh sinh viên, đừng quên chuẩn bị thêm một quyển sổ và cây bút mới để dâng lên cầu thi cử."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Khu vực hóa sớ và vàng mã tại chùa Đậu",
+          "caption": "Hạn chế hóa vàng mã tại khuôn viên",
+          "narration": "Nhà chùa khuyến khích du khách hạn chế đốt vàng mã nhằm bảo vệ môi trường và giữ gìn sự thanh tịnh cho ngôi cổ tự."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Lư hương đồng lớn trước sân chính điện chùa Đậu",
+          "caption": "Thắp hương tại lư đồng ngoài sân chùa",
+          "narration": "Sau khi sắp lễ xong, mình thường thắp hương tại lư đồng lớn ngoài sân rồi mới lần lượt đi vào các ban thờ chính."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Ban thờ Pháp Vũ Bồ Tát bên trong chính điện",
+          "caption": "Thành tâm khấn nguyện trước ban thờ Bồ Tát",
+          "narration": "Tại ban thờ Pháp Vũ Bồ Tát, bạn hãy thành tâm đọc văn khấn cầu mong mưa thuận gió hòa và gia đình luôn bình an."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Cây treo dải lụa đỏ cầu may tại chùa Đậu",
+          "caption": "Treo dải lụa đỏ gửi gắm ước nguyện",
+          "narration": "Một trải nghiệm thú vị là viết điều ước lên dải lụa đỏ rồi treo lên cây cầu may ngay giữa khoảng sân rộng rãi."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Du khách mặc áo dài kín đáo vãn cảnh chùa",
+          "caption": "Lựa chọn trang phục lịch sự khi đi lễ",
+          "narration": "Về trang phục, bạn nhớ chọn quần áo dài kín đáo và lịch sự để thể hiện sự tôn kính với nơi cửa Phật tôn nghiêm."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Biển báo giữ trật tự và cấm quay phim chụp ảnh",
+          "caption": "Giữ trật tự tại khu vực thờ tự",
+          "narration": "Đặc biệt khi vào gian Nhà Tổ, chúng mình cần giữ im lặng tuyệt đối và không được phép quay phim hay chụp ảnh xá lợi."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "Không gian chùa Đậu vắng vẻ tĩnh lặng ngày thường",
+          "caption": "Ghé thăm chùa ngày thường để tránh đông",
+          "narration": "Nếu muốn thong dong ngắm cảnh và chụp hình đẹp, mình khuyên bạn nên ghé chùa vào những ngày giữa tuần thay vì dịp lễ."
+        }
+      ],
+      "chunk_4": [
+        {
+          "web_image_index": -1,
+          "search_query_vi": "không khí lễ hội chùa Đậu Thường Tín mùng 10 tháng giêng",
+          "caption": "Không khí lễ hội chùa Đậu đầu xuân",
+          "narration": "Nếu có dịp, bạn hãy ghé chùa vào mùng tám đến mùng mười tháng giêng để tham gia lễ hội truyền thống náo nhiệt nhất năm."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "nghi thức rước kiệu xoay tại lễ hội chùa Đậu Thường Tín",
+          "caption": "Nghi thức rước kiệu xoay độc đáo",
+          "narration": "Phần đặc sắc nhất là màn rước kiệu của chín thôn, các thanh niên trai tráng sẽ khênh kiệu xoay tròn trong tiếng hò reo."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "nghi lễ rước nước tắm tượng chùa Đậu Thường Tín",
+          "caption": "Lễ rước nước tắm tượng cuối năm",
+          "narration": "Trước đó vào ngày hai mươi sáu tháng chạp, dân làng còn tổ chức rước nước từ giếng Rồng về sái tịnh và tắm tượng Phật."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "nghệ nhân làng thêu ren Quất Động Thường Tín Hà Nội",
+          "caption": "Tham quan làng nghề thêu ren Quất Động",
+          "narration": "Rời chùa Đậu, mình ghé qua làng thêu Quất Động ngay gần đó để chiêm ngưỡng những bức tranh thêu tay tinh xảo và tỉ mỉ."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "khuôn viên đền thờ Nguyễn Trãi xã Nhị Khê Thường Tín",
+          "caption": "Viếng thăm đền thờ danh nhân Nguyễn Trãi",
+          "narration": "Tiếp tục hành trình, bạn có thể tới đền thờ Nguyễn Trãi ở Nhị Khê để tìm hiểu về cuộc đời vị anh hùng dân tộc."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "làng nghề điêu khắc gỗ Nhân Hiền Thường Tín Hà Nội",
+          "caption": "Nghệ thuật điêu khắc gỗ làng Nhân Hiền",
+          "narration": "Đừng quên ghé làng mộc Nhân Hiền, nơi các nghệ nhân tài hoa đang miệt mài điêu khắc những pho tượng gỗ vô cùng sống động."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "món ăn đặc sản dân dã huyện Thường Tín Hà Nội",
+          "caption": "Thưởng thức ẩm thực dân dã Thường Tín",
+          "narration": "Sau buổi vãn cảnh, mình thường chọn một quán nhỏ ven đường thưởng thức những món ăn dân dã mang đậm hương vị quê hương."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "quà lưu niệm tranh thêu và đồ gỗ Thường Tín",
+          "caption": "Mua quà lưu niệm từ làng nghề truyền thống",
+          "narration": "Bạn cũng có thể mua những sản phẩm thêu tay hoặc đồ gỗ nhỏ xinh về làm quà kỷ niệm cho người thân và bạn bè."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "vẻ đẹp cổ kính chùa Đậu Thường Tín Hà Nội",
+          "caption": "Giá trị lịch sử văn hóa nghìn năm",
+          "narration": "Chuyến đi này giúp mình hiểu thêm về lịch sử hai ngàn năm và những giá trị tâm linh quý báu của mảnh đất Thường Tín."
+        },
+        {
+          "web_image_index": -1,
+          "search_query_vi": "du khách vãn cảnh chùa Đậu Thường Tín bình yên",
+          "caption": "Chúc bạn có chuyến hành hương ý nghĩa",
+          "narration": "Hy vọng những chia sẻ thực tế này sẽ giúp bạn có một chuyến hành hương về chùa Đậu thật trọn vẹn và nhiều ý nghĩa."
+        }
+      ],
+      "script_v6": true,
+      "voice_mp3_url": "https://github.com/dulichcheckin/media/releases/download/audio-files/chua-dau-thuong-tin-ngoi-co-tu-linh-thieng-voi-lich-su-2000-nam-dailymotion-5min.mp3",
+      "voice_duration_sec": 299.9,
+      "uniform_bgm_v6": true,
+      "scene_durations_v6": [
+        7.92,
+        6.54,
+        6.98,
+        6.44,
+        6.38,
+        6.52,
+        6.74,
+        6.94,
+        6.3,
+        6.751,
+        8.98,
+        7.8,
+        8.08,
+        8.46,
+        8.1,
+        8.72,
+        8.56,
+        7.86,
+        8.32,
+        8.291,
+        8.54,
+        7.46,
+        7.38,
+        7.7,
+        7.5,
+        7.82,
+        7.42,
+        7.42,
+        7.6,
+        7.011,
+        6.5,
+        7.06,
+        7.34,
+        7.6,
+        7.14,
+        7.62,
+        7.58,
+        6.92,
+        6.78,
+        8.811
+      ],
+      "mp4_url_v6": "https://github.com/dulichcheckin/media/releases/download/audio-files/chua-dau-thuong-tin-ngoi-co-tu-linh-thieng-voi-lich-su-2000-nam-dailymotion-5min.mp4",
+      "mp4_duration_v6": 299.9,
+      "rendered_at": "29/12/2026 00:10"
     }
   },
   "https://dulichcheckin.com/kinh-nghiem-di-den-quan-thanh-ha-noi/": {
